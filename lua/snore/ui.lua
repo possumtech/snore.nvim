@@ -10,7 +10,7 @@ M.toggle = function()
     win_id = nil
     return
   end
-  client.send_async({ action = "toggle" })
+  client.send_async("toggle", {}, true)
 end
 
 M.display = function(text)
@@ -42,15 +42,15 @@ M.display = function(text)
 end
 
 M.ask = function(prompt)
-  client.send_async({ action = "ask", prompt = prompt })
+  client.send_async("ask", { prompt = prompt })
 end
 
 M.act = function(prompt)
-  client.send_async({ action = "act", prompt = prompt })
+  client.send_async("act", { prompt = prompt })
 end
 
 M.run = function(cmd)
-  client.send_async({ action = "run", cmd = cmd })
+  client.send_async("run", { cmd = cmd })
 end
 
 return M

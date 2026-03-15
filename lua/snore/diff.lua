@@ -2,19 +2,19 @@ local M = {}
 local client = require("snore.client")
 
 M.accept = function()
-  client.send_async({ action = "accept_diff" })
+  client.send_async("diff/accept", {}, true)
 end
 
 M.reject = function()
-  client.send_async({ action = "reject_diff" })
+  client.send_async("diff/reject", {}, true)
 end
 
 M.next = function()
-  client.send_async({ action = "next_diff" })
+  client.send_async("diff/next", {}, true)
 end
 
 M.prev = function()
-  client.send_async({ action = "prev_diff" })
+  client.send_async("diff/prev", {}, true)
 end
 
 return M
