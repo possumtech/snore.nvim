@@ -10,6 +10,15 @@ local function log(msg)
   end
 end
 
+local function emit_error(msg)
+  local ok, err = pcall(function()
+    local safe_msg = msg:gsub('"', '\\"')
+    io.stdout:write('{"jsonrpc":"2.0","error":{"code":-32000,"message":"' .. safe_msg .. '"}}\n')
+    io.stdout:flush()
+  end)
+  if not ok then log("Failed to emit error to nvim: " .. tostring(err)) end
+end
+
 log("Background client starting (libuv improved mode)...")
 
 local uv = vim.loop
@@ -111,14 +120,21 @@ local function process_rx_buf()
 
     if opcode == 0x1 or opcode == 0x2 then -- Text or Binary
       log("Valid frame received, len: " .. #payload)
-      io.stdout:write(payload .. "\n")
-      io.stdout:flush()
+      local ok, err = pcall(function()
+        io.stdout:write(payload .. "\n")
+        io.stdout:flush()
+      end)
+      if not ok then
+        log("Error writing to stdout: " .. tostring(err))
+      end
     elseif opcode == 0x8 then -- Close
       log("Connection closed by server opcode")
       is_connected = false
       handshake_done = false
-      tcp:close()
-      tcp = nil
+      if tcp then
+        tcp:close()
+        tcp = nil
+      end
       return
     end
   end
@@ -132,6 +148,7 @@ local function connect()
   tcp:connect("127.0.0.1", 3045, function(err)
     if err then
       log("Connect error: " .. err)
+      emit_error("Connection failed: " .. err .. ". Is the SNORE server running?")
       tcp:close()
       tcp = nil
       return
@@ -152,6 +169,7 @@ local function connect()
     tcp:read_start(function(read_err, data)
       if read_err or not data then
         log("Read error or closed: " .. (read_err or "EOF"))
+        emit_error("Connection lost: " .. (read_err or "EOF"))
         is_connected = false
         handshake_done = false
         tcp:close()

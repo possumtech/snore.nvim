@@ -48,6 +48,9 @@ local function start_background_job()
               -- Extract reasoning if available in the new schema
               if result.choices[1].message.reasoning_details then
                 turn.reasoning_content = vim.json.encode(result.choices[1].message.reasoning_details)
+              elseif result.choices[1].message.reasoning_content then
+                -- Support potential naming variation
+                turn.reasoning_content = result.choices[1].message.reasoning_content
               end
             elseif result.response then
               turn.content = result.response
@@ -59,7 +62,15 @@ local function start_background_job()
               vim.schedule(function()
                 require("snore.ui").render_turn(turn)
               end)
+            else
+              vim.schedule(function()
+                vim.notify("SNORE: Received response without recognizable content structure.", vim.log.levels.WARN)
+              end)
             end
+          else
+            vim.schedule(function()
+              vim.notify("SNORE: Received empty or invalid result from server.", vim.log.levels.ERROR)
+            end)
           end
         end
 
@@ -84,7 +95,13 @@ local function start_background_job()
 
         if payload.error then
           vim.schedule(function()
-            vim.notify("SNORE Error: " .. tostring(payload.error.message), vim.log.levels.ERROR)
+            local err_msg = tostring(payload.error.message)
+            if err_msg:match("Connection") then
+              init_pending = false
+              is_initialized = false
+              pending_queue = {}
+            end
+            vim.notify("SNORE Error: " .. err_msg, vim.log.levels.ERROR)
           end)
         end
       end
