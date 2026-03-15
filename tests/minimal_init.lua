@@ -16,21 +16,23 @@ end
 
 ensure_plenary()
 
--- Ensure luarocks package path is appended so lua-websockets is available
--- We try to use luarocks path if available
-local ok, luarocks_path_env = pcall(function()
-  return vim.fn.system("luarocks path --lr-path"):gsub("\n", "")
-end)
-if ok and luarocks_path_env ~= "" then
-  package.path = package.path .. ";" .. luarocks_path_env
+-- More robust path discovery
+local function setup_luarocks()
+    local paths = vim.fn.systemlist("luarocks path")
+    for _, line in ipairs(paths) do
+        local path = line:match("^export LUA_PATH='(.*)'$")
+        if path then
+            package.path = path .. ";" .. package.path
+        end
+        local cpath = line:match("^export LUA_CPATH='(.*)'$")
+        if cpath then
+            package.cpath = cpath .. ";" .. package.cpath
+        end
+    end
 end
 
-local ok_c, luarocks_cpath_env = pcall(function()
-  return vim.fn.system("luarocks path --lr-cpath"):gsub("\n", "")
-end)
-if ok_c and luarocks_cpath_env ~= "" then
-  package.cpath = package.cpath .. ";" .. luarocks_cpath_env
-end
+setup_luarocks()
 
 -- Load the plugin
 require("snore").setup()
+require("snore").apply_default_keymaps()
