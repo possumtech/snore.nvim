@@ -2,6 +2,9 @@ local M = {}
 local Job = require("plenary.job")
 local background_job = nil
 local is_initialized = false
+local init_pending = false
+local pending_queue = {}
+local last_requests = {} -- Store metadata about sent requests
 
 local function start_background_job()
   if background_job then return end
@@ -19,19 +22,76 @@ local function start_background_job()
       if not line or line == "" then return end
       local ok, payload = pcall(vim.json.decode, line)
       if ok and payload and payload.jsonrpc == "2.0" then
-        vim.schedule(function()
-          local method = payload.method
-          local params = payload.params or {}
-          if method == "ui/display" then
-            require("snore.ui").display(params.text)
-          elseif method == "ui/notify" then
-            vim.notify("SNORE: " .. tostring(params.text), params.level or vim.log.levels.INFO)
+        -- Handle responses
+        if payload.id then
+          is_initialized = true
+          init_pending = false
+          vim.schedule(function() M.flush_queue() end)
+
+          local req_meta = last_requests[payload.id] or {}
+          local result = payload.result
+          
+          if result and type(result) == "table" then
+            -- Reconstruct a 'turn' from the result if it's not a notification
+            local turn = {
+              id = payload.id,
+              request_method = req_meta.method or "ASK",
+              request = req_meta.prompt or "...",
+              headers = vim.json.encode({ model = result.model, object = result.object, created = result.created }),
+              usage = vim.json.encode(result.usage or {}),
+              is_complete = true
+            }
+
+            -- Content extraction logic
+            if result.choices and result.choices[1] and result.choices[1].message then
+              turn.content = result.choices[1].message.content
+              -- Extract reasoning if available in the new schema
+              if result.choices[1].message.reasoning_details then
+                turn.reasoning_content = vim.json.encode(result.choices[1].message.reasoning_details)
+              end
+            elseif result.response then
+              turn.content = result.response
+            elseif result.content then
+              turn.content = result.content
+            end
+
+            if turn.content then
+              vim.schedule(function()
+                require("snore.ui").render_turn(turn)
+              end)
+            end
           end
-        end)
+        end
+
+        -- Handle notifications (e.g. streaming turns)
+        if payload.method then
+          vim.schedule(function()
+            local method = payload.method
+            local params = payload.params or {}
+            if method == "ui/turn" then
+              -- Ensure turn has correct titles
+              params.request_method = params.request_method or "ASK"
+              require("snore.ui").render_turn(params)
+            elseif method == "ui/render" then
+              require("snore.ui").render(params.text, params.append)
+            elseif method == "ui/notify" then
+              vim.notify("SNORE: " .. tostring(params.text), params.level or vim.log.levels.INFO)
+            elseif method == "editor/diff" then
+              vim.notify("SNORE: Proposed change for " .. tostring(params.file), vim.log.levels.INFO)
+            end
+          end)
+        end
+
+        if payload.error then
+          vim.schedule(function()
+            vim.notify("SNORE Error: " .. tostring(payload.error.message), vim.log.levels.ERROR)
+          end)
+        end
       end
     end,
     on_stderr = function(_, line)
       if not line or line == "" then return end
+      if line:match("^E%d+:") or line:match("deadly signal") or line:match("Nvim: Finished") then return end
       vim.schedule(function()
         vim.notify("SNORE Background Error: " .. line, vim.log.levels.ERROR)
       end)
@@ -39,7 +99,8 @@ local function start_background_job()
     on_exit = function(_, code)
       background_job = nil
       is_initialized = false
-      if code ~= 0 then
+      init_pending = false
+      if code ~= 0 and code ~= 143 and code ~= 129 then
         vim.schedule(function()
           vim.notify("SNORE Background Process exited with code " .. code, vim.log.levels.ERROR)
         end)
@@ -49,24 +110,28 @@ local function start_background_job()
   background_job:start()
 end
 
+M.flush_queue = function()
+  if not background_job then return end
+  while #pending_queue > 0 do
+    local json = table.remove(pending_queue, 1)
+    background_job:send(json .. "\n")
+  end
+end
+
 M.init_project = function()
+  if init_pending or is_initialized then return end
+  init_pending = true
+  
   local project_path = vim.fn.getcwd()
-  local project_name = vim.fn.fnamemodify(project_path, ":t")
   M.send("init", {
     projectPath = project_path,
-    projectName = project_name,
+    projectName = vim.fn.fnamemodify(project_path, ":t"),
     clientId = "nvim-" .. vim.loop.os_gethostname()
   })
-  is_initialized = true
 end
 
 M.send = function(method, params, is_notification)
   start_background_job()
-
-  -- Lazy Auto-Init
-  if not is_initialized and method ~= "init" then
-    M.init_project()
-  end
 
   local request = {
     jsonrpc = "2.0",
@@ -74,11 +139,22 @@ M.send = function(method, params, is_notification)
     params = params or {}
   }
   
+  local id = nil
   if not is_notification then
-    request.id = vim.fn.strftime("%Y%m%d%H%M%S") .. tostring(math.random(1000, 9999))
+    id = method .. "-" .. vim.fn.strftime("%Y%m%d%H%M%S") .. tostring(math.random(1000, 9999))
+    request.id = id
+    -- Store metadata for response reconstruction
+    last_requests[id] = { method = method:upper(), prompt = params.prompt }
   end
   
   local json = vim.json.encode(request)
+
+  if not is_initialized and method ~= "init" then
+    table.insert(pending_queue, json)
+    M.init_project()
+    return
+  end
+
   if background_job then
     background_job:send(json .. "\n")
   end

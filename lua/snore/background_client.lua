@@ -10,13 +10,15 @@ local function log(msg)
   end
 end
 
-log("Background client starting (libuv queue mode)...")
+log("Background client starting (libuv improved mode)...")
 
 local uv = vim.loop
+local bit = require("bit")
 local tcp = nil
 local is_connected = false
 local handshake_done = false
 local out_queue = {}
+local rx_buf = ""
 
 local function send_frame(data)
   if not tcp or not is_connected then return end
@@ -26,6 +28,9 @@ local function send_frame(data)
     head = head .. string.char(len + 128)
   elseif len <= 65535 then
     head = head .. string.char(126 + 128, math.floor(len/256), len%256)
+  else
+    log("Error: Data too large for simple framer")
+    return
   end
 
   local mask = { math.random(0, 255), math.random(0, 255), math.random(0, 255), math.random(0, 255) }
@@ -47,6 +52,78 @@ local function flush_queue()
   end
 end
 
+local function process_rx_buf()
+  if not handshake_done then
+    local start_idx, end_idx = rx_buf:find("\r\n\r\n")
+    if start_idx then
+      local resp = rx_buf:sub(1, end_idx)
+      rx_buf = rx_buf:sub(end_idx + 1)
+      log("Received handshake response")
+      if resp:match("101 Switching Protocols") then
+        log("Handshake accepted")
+        handshake_done = true
+        flush_queue()
+        -- Recursively process any data after the handshake
+        process_rx_buf()
+      else
+        log("Handshake REJECTED:\n" .. resp)
+      end
+    end
+    return
+  end
+
+  -- Process WebSocket frames
+  while #rx_buf >= 2 do
+    local b1 = rx_buf:byte(1)
+    local b2 = rx_buf:byte(2)
+    local opcode = bit.band(b1, 0x0F)
+    local masked = bit.band(b2, 0x80) ~= 0
+    local payload_len = bit.band(b2, 0x7F)
+    local header_len = 2
+
+    if payload_len == 126 then
+      if #rx_buf < 4 then return end
+      payload_len = bit.lshift(rx_buf:byte(3), 8) + rx_buf:byte(4)
+      header_len = 4
+    elseif payload_len == 127 then
+      if #rx_buf < 10 then return end
+      -- 64-bit len not fully implemented, assume it fits in 32-bit for now
+      payload_len = bit.lshift(rx_buf:byte(7), 24) + bit.lshift(rx_buf:byte(8), 16) + bit.lshift(rx_buf:byte(9), 8) + rx_buf:byte(10)
+      header_len = 10
+    end
+
+    if masked then header_len = header_len + 4 end
+
+    if #rx_buf < header_len + payload_len then return end
+
+    local payload = rx_buf:sub(header_len + 1, header_len + payload_len)
+    rx_buf = rx_buf:sub(header_len + payload_len + 1)
+
+    if masked then
+      -- Servers shouldn't mask, but just in case
+      local mask = { payload:byte(1,4) }
+      local unmasked = {}
+      for i=1, #payload-4 do
+        unmasked[i] = string.char(bit.bxor(payload:byte(i+4), mask[(i-1)%4+1]))
+      end
+      payload = table.concat(unmasked)
+    end
+
+    if opcode == 0x1 or opcode == 0x2 then -- Text or Binary
+      log("Valid frame received, len: " .. #payload)
+      io.stdout:write(payload .. "\n")
+      io.stdout:flush()
+    elseif opcode == 0x8 then -- Close
+      log("Connection closed by server opcode")
+      is_connected = false
+      handshake_done = false
+      tcp:close()
+      tcp = nil
+      return
+    end
+  end
+end
+
 local function connect()
   if tcp then return end
   tcp = uv.new_tcp()
@@ -61,7 +138,6 @@ local function connect()
     end
 
     log("Connected. Sending handshake...")
-    -- Standard static key for testing
     local key = "dGhlIHNhbXBsZSBub25jZQ=="
     local handshake = "GET / HTTP/1.1\r\n" ..
                       "Host: 127.0.0.1\r\n" ..
@@ -83,27 +159,8 @@ local function connect()
         return
       end
 
-      if not handshake_done then
-        log("Received handshake response")
-        if data:match("101 Switching Protocols") then
-          log("Handshake accepted")
-          handshake_done = true
-          flush_queue()
-        else
-          log("Handshake REJECTED:\n" .. data)
-        end
-        return
-      end
-
-      -- Minimal forwarder
-      log("Message from server: " .. data)
-      -- Find start of JSON
-      local start_idx = data:find("{")
-      if start_idx then
-        local msg = data:sub(start_idx)
-        io.stdout:write(msg .. "\n")
-        io.stdout:flush()
-      end
+      rx_buf = rx_buf .. data
+      process_rx_buf()
     end)
   end)
 end

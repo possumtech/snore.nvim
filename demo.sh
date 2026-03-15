@@ -40,6 +40,7 @@ require("lazy").setup({
       "nvim-lua/plenary.nvim",
     },
     config = function()
+      vim.opt.termguicolors = true
       require("snore").setup()
       require("snore").apply_default_keymaps()
     end,

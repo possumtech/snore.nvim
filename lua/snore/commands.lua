@@ -7,18 +7,16 @@ M.setup = function()
   end, {})
 
   vim.api.nvim_create_user_command("SnoreAsk", function(opts)
-    local current_file = vim.api.nvim_buf_get_name(0)
     require("snore.client").send("ask", {
       prompt = opts.args,
-      activeFiles = { current_file }
+      activeFiles = {}
     })
   end, { nargs = "?" })
 
   vim.api.nvim_create_user_command("SnoreAct", function(opts)
-    local current_file = vim.api.nvim_buf_get_name(0)
     require("snore.client").send("act", {
       prompt = opts.args,
-      activeFiles = { current_file }
+      activeFiles = {}
     })
   end, { nargs = "?" })
 
@@ -60,7 +58,7 @@ M.setup = function()
     })
   end, { nargs = "?", complete = "file" })
 
-  -- AI Command with shorthands
+  -- Base AI command
   vim.api.nvim_create_user_command("AI", function(opts)
     local args = opts.args
     if args == "" then
@@ -75,10 +73,11 @@ M.setup = function()
       vim.cmd("SnoreAsk " .. rest)
     elseif first_char == ":" then
       vim.cmd("SnoreAct " .. rest)
+    elseif first_char == "!" then
+      require("snore.ui").run(rest)
     elseif first_char == "/" then
       local sub, sub_args = args:match("^/([^%s]+)%s*(.*)$")
       if sub then
-        -- Map shorthands to our new v0.2.0 command names
         local mapping = {
           init = "SnoreInit",
           ping = "SnorePing",
@@ -95,12 +94,17 @@ M.setup = function()
         end
       end
     else
+      -- If no special char, default to Ask
       vim.cmd("SnoreAsk " .. args)
     end
   end, { nargs = "*" })
 
+  -- Setup abbreviations so :AI? works like a command
   vim.cmd([[
-    cabbrev <expr> AI (getcmdtype() == ':' && getcmdline() ==# 'AI') ? 'AI' : 'AI'
+    cabbrev <expr> AI? (getcmdtype() == ':' && getcmdline() ==# 'AI?') ? 'AI ?' : 'AI?'
+    cabbrev <expr> AI: (getcmdtype() == ':' && getcmdline() ==# 'AI:') ? 'AI :' : 'AI:'
+    cabbrev <expr> AI! (getcmdtype() == ':' && getcmdline() ==# 'AI!') ? 'AI !' : 'AI!'
+    cabbrev <expr> AI/ (getcmdtype() == ':' && getcmdline() ==# 'AI/') ? 'AI /' : 'AI/'
   ]])
 end
 
