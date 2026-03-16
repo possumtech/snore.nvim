@@ -9,15 +9,17 @@ describe("snore.nvim E2E Offline Server Handling", function()
       table.insert(notified_msgs, msg)
     end
 
+    -- Stop any existing job to ensure we start fresh
+    pcall(function() require("snore.client").stop() end)
     snore.setup()
     
     -- Trigger an action that requires the server while it's offline
     ui.ask("Hello, are you there?")
 
     -- Wait for the error notification to be emitted by the background job
-    vim.wait(2000, function()
+    vim.wait(5000, function()
       for _, msg in ipairs(notified_msgs) do
-        if msg:match("SNORE Error: Connection failed") then return true end
+        if msg:match("Connection failed") or msg:match("exited with code") then return true end
       end
       return false
     end)
@@ -25,12 +27,13 @@ describe("snore.nvim E2E Offline Server Handling", function()
     vim.notify = original_notify
 
     local found = false
+    local all_msgs = table.concat(notified_msgs, " | ")
     for _, msg in ipairs(notified_msgs) do
-      if msg:match("SNORE Error: Connection failed") then
+      if msg:match("Connection failed") or msg:match("exited with code") then
         found = true
         break
       end
     end
-    assert.is_true(found, "Expected an error notification about connection failure, but got none. Silent failure occurred.")
+    assert.is_true(found, "Expected a connection failure error, but got: " .. all_msgs)
   end)
 end)

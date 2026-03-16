@@ -32,9 +32,24 @@ local function start_background_job()
           local result = payload.result
           
           if result and type(result) == "table" then
+            if result.run or result.turns then
+              local run = result.run or { id = result.id or result.runId or payload.id, title = result.title or result.runTitle or "Run", turns = result.turns }
+              vim.schedule(function()
+                require("snore.ui").render_run(run)
+              end)
+              return
+            end
+
+            -- If the result is just metadata (context, job details) and has no content, ignore it
+            if result.context and not (result.choices or result.response or result.content or result.turns or result.run) then
+              return
+            end
+
             -- Reconstruct a 'turn' from the result if it's not a notification
             local turn = {
               id = payload.id,
+              run_id = result.runId or result.run_id or ("run-" .. payload.id),
+              run_title = result.runTitle or result.run_title or req_meta.method or "Interaction",
               request_method = req_meta.method or "ASK",
               request = req_meta.prompt or "...",
               headers = vim.json.encode({ model = result.model, object = result.object, created = result.created }),
@@ -64,12 +79,15 @@ local function start_background_job()
               end)
             else
               vim.schedule(function()
-                vim.notify("SNORE: Received response without recognizable content structure.", vim.log.levels.WARN)
+                -- If we have something recognized but no content, it's a specific format issue
+                local debug_info = vim.inspect(result)
+                vim.notify("SNORE: Received response without recognizable content structure. Result: " .. debug_info:sub(1, 100), vim.log.levels.WARN)
               end)
             end
-          else
+          elseif result ~= nil then
             vim.schedule(function()
-              vim.notify("SNORE: Received empty or invalid result from server.", vim.log.levels.ERROR)
+              local debug_info = vim.inspect(result)
+              vim.notify("SNORE: Received invalid result structure from server. Result: " .. debug_info:sub(1, 100), vim.log.levels.ERROR)
             end)
           end
         end
@@ -80,9 +98,13 @@ local function start_background_job()
             local method = payload.method
             local params = payload.params or {}
             if method == "ui/turn" then
-              -- Ensure turn has correct titles
+              -- Ensure turn has correct titles and grouping
               params.request_method = params.request_method or "ASK"
+              params.run_id = params.runId or params.run_id
+              params.run_title = params.runTitle or params.run_title
               require("snore.ui").render_turn(params)
+            elseif method == "ui/run" then
+              require("snore.ui").render_run(params)
             elseif method == "ui/render" then
               require("snore.ui").render(params.text, params.append)
             elseif method == "ui/notify" then
@@ -119,7 +141,10 @@ local function start_background_job()
       init_pending = false
       if code ~= 0 and code ~= 143 and code ~= 129 then
         vim.schedule(function()
-          vim.notify("SNORE Background Process exited with code " .. code, vim.log.levels.ERROR)
+          init_pending = false
+          is_initialized = false
+          pending_queue = {}
+          vim.notify("SNORE Error: Background process exited with code " .. code .. ". Connection failed.", vim.log.levels.ERROR)
         end)
       end
     end,
@@ -145,6 +170,16 @@ M.init_project = function()
     projectName = vim.fn.fnamemodify(project_path, ":t"),
     clientId = "nvim-" .. vim.loop.os_gethostname()
   })
+end
+
+M.stop = function()
+  if background_job then
+    background_job:shutdown()
+    background_job = nil
+    is_initialized = false
+    init_pending = false
+    pending_queue = {}
+  end
 end
 
 M.send = function(method, params, is_notification)
