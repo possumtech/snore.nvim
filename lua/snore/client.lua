@@ -22,47 +22,62 @@ local function start_background_job()
           is_initialized = true
           init_pending = false
           vim.schedule(function() M.flush_queue() end)
+
           local req_meta = last_requests[payload.id]
           local result = payload.result
           local method = tostring(req_meta.method):upper()
+          
           if method == "INIT" then
-            project_context = result.context or {}
+            project_context = result.context
             return 
           end
-          local snore = result.snore or {}
-          local choice = result.choices and result.choices[1]
+
           local turn = {
             id = payload.id,
-            run_id = snore.runId or result.runId or result.run_id or payload.id,
-            run_title = snore.runTitle or result.runTitle or result.run_title or snore.runId or result.runId or result.run_id or payload.id,
+            run_id = result.runId,
+            run_title = result.runTitle,
             request_method = tostring(req_meta.method):upper(),
             request = req_meta.prompt,
-            headers = vim.json.encode({ model = result.model, object = result.object, created = result.created }),
+            headers = vim.json.encode({ 
+              model = result.model,
+              finishReason = result.finishReason,
+              usage = result.usage
+            }),
             usage = vim.json.encode(result.usage),
-            model = result.model,
-            finish_reason = snore.finishReason or (choice and choice.finishReason),
-            active_files = snore.activeFiles or result.activeFiles or result.active_files,
-            diffs = snore.diffs or result.diffs or result.patches,
-            content = choice and choice.message and choice.message.content or result.response or result.content,
-            reasoning_content = choice and choice.message and (choice.message.reasoning or choice.message.reasoning_details),
-            git_root = project_context.gitRoot or project_context.git_root,
-            head_hash = project_context.headHash or project_context.head_hash,
+            model = result.model.display,
+            finish_reason = result.finishReason,
+            active_files = result.activeFiles,
+            diffs = result.diffs,
+            content = result.content,
+            reasoning_content = result.reasoning,
+            git_root = project_context.gitRoot,
+            head_hash = project_context.headHash,
             is_complete = true
           }
           vim.schedule(function() require("snore.ui").render_turn(turn) end)
         elseif payload.method then
           vim.schedule(function()
             local method = payload.method
-            local params = payload.params or {}
+            local params = payload.params
             if method == "ui/turn" then
-              params.request_method = tostring(params.request_method or "ASK"):upper()
-              params.run_id = params.runId or params.run_id or ("run-" .. (params.id or "stream"))
-              params.run_title = params.runTitle or params.run_title or params.run_id
-              params.active_files = params.activeFiles or params.active_files
-              params.finish_reason = params.finishReason or params.finish_reason
-              params.git_root = project_context.gitRoot or project_context.git_root
-              params.head_hash = project_context.headHash or project_context.head_hash
-              require("snore.ui").render_turn(params)
+              local turn = {
+                id = params.id,
+                model = params.model.display,
+                request_method = tostring(params.request_method):upper(),
+                request = params.request,
+                run_id = params.runId,
+                run_title = params.runTitle,
+                active_files = params.activeFiles,
+                diffs = params.diffs,
+                content = params.content,
+                reasoning_content = params.reasoning,
+                finish_reason = params.finishReason,
+                usage = vim.json.encode(params.usage),
+                git_root = project_context.gitRoot,
+                head_hash = project_context.headHash,
+                is_complete = params.isComplete
+              }
+              require("snore.ui").render_turn(turn)
             elseif method == "ui/run" then
               require("snore.ui").render_run(params)
             elseif method == "ui/render" then

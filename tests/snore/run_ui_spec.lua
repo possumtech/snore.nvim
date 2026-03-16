@@ -33,10 +33,10 @@ describe("snore.nvim ui/run rendering", function()
     end
     assert.is_true(found_run, "The # Run header must be present in the buffer")
 
-    -- 2. Verify foldmethod is expr on the window
+    -- 2. Verify foldmethod is manual on the window
     local win = vim.fn.getwininfo(vim.fn.bufwinid(bufnr))[1].winid
     local foldmethod = vim.api.nvim_get_option_value("foldmethod", { win = win })
-    assert.are.equals("expr", foldmethod, "Window should use foldmethod=expr")
+    assert.are.equals("manual", foldmethod, "Window should use foldmethod=manual")
 
     -- 3. Verify extmarks (highlights)
     local extmarks = vim.api.nvim_buf_get_extmarks(bufnr, -1, 0, -1, { details = true })

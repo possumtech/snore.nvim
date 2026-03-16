@@ -58,6 +58,11 @@ local function format_json(val)
   return val
 end
 
+M.setup = function()
+  active_run_id = nil
+  setup_highlights()
+end
+
 M.render_turn = function(turn)
   local buf = ensure_buffer()
   local all_lines = {}
@@ -171,8 +176,11 @@ M.render_turn = function(turn)
 end
 
 M.render_run = function(run)
-  active_run_id = run.id
-  for _, turn in ipairs(run.turns) do M.render_turn(turn) end
+  for _, turn in ipairs(run.turns) do
+    turn.run_id = turn.run_id or run.id
+    turn.run_title = turn.run_title or run.title
+    M.render_turn(turn)
+  end
 end
 
 M.render_diff = function(params)
@@ -199,7 +207,12 @@ end
 M.render = function(text, append)
   local buf = ensure_buffer()
   vim.api.nvim_set_option_value("modifiable", true, { buf = buf })
-  vim.api.nvim_buf_set_lines(buf, -1, -1, false, vim.split(tostring(text), "\n"))
+  local lines = vim.split(tostring(text or ""), "\n")
+  if append then
+    vim.api.nvim_buf_set_lines(buf, -1, -1, false, lines)
+  else
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  end
   vim.api.nvim_set_option_value("modifiable", false, { buf = buf })
 end
 
