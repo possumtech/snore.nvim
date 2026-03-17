@@ -1,14 +1,14 @@
-local snore = require("snore")
-local ui = require("snore.ui")
+local rummy = require("rummy")
+local ui = require("rummy.ui")
 
-describe("snore.nvim full chain integration", function()
+describe("rummy.nvim full chain integration", function()
   before_each(function()
-    snore.setup()
+    rummy.setup()
   end)
 
   it("automatically renders text in the modal when the background process emits JSON-RPC", function()
     -- 1. Open the modal
-    vim.cmd("SnoreToggle")
+    vim.cmd("RummyToggle")
     local bufnr = vim.fn.bufnr("Rummy History")
     assert.are_not.equals(-1, bufnr, "History buffer should exist")
 

@@ -1,13 +1,13 @@
-local snore = require("snore")
-local ui = require("snore.ui")
+local rummy = require("rummy")
+local ui = require("rummy.ui")
 
-describe("snore.nvim structured turn rendering", function()
+describe("rummy.nvim structured turn rendering", function()
   before_each(function()
-    snore.setup()
+    rummy.setup()
   end)
 
   it("renders a full turn with markdown headers", function()
-    vim.cmd("SnoreToggle")
+    vim.cmd("RummyToggle")
     local bufnr = vim.fn.bufnr("Rummy History")
     
     local turn_params = {

@@ -2,7 +2,7 @@
 -- Uses Neovim's native vim.loop (libuv) for robust TCP/WebSocket
 -- Communicates via JSON-RPC 2.0
 
-local log_file = io.open("/tmp/snore_background.log", "a")
+local log_file = io.open("/tmp/rummy_background.log", "a")
 local function log(msg)
   if log_file then
     log_file:write(os.date("%Y-%m-%d %H:%M:%S ") .. msg .. "\n")
@@ -148,7 +148,7 @@ local function connect()
   tcp:connect("127.0.0.1", 3045, function(err)
     if err then
       log("Connect error: " .. err)
-      emit_error("Connection failed: " .. err .. ". Is the SNORE server running?")
+      emit_error("Connection failed: " .. err .. ". Is the RUMMY server running?")
       tcp:close()
       tcp = nil
       return

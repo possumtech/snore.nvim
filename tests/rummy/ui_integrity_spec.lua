@@ -1,16 +1,16 @@
-local snore = require("snore")
+local rummy = require("rummy")
 
-describe("snore.nvim UI integrity", function()
+describe("rummy.nvim UI integrity", function()
   before_each(function()
-    snore.setup()
-    snore.apply_default_keymaps()
+    rummy.setup()
+    rummy.apply_default_keymaps()
   end)
 
   it("actually opens a visible modal on toggle", function()
     -- Get window count before
     local wins_before = #vim.api.nvim_list_wins()
     
-    vim.cmd("SnoreToggle")
+    vim.cmd("RummyToggle")
     
     -- Verify a new window exists
     local wins_after = vim.api.nvim_list_wins()
@@ -31,17 +31,17 @@ describe("snore.nvim UI integrity", function()
     assert.is_false(modifiable, "The history modal must be read-only")
     
     -- Close it
-    vim.cmd("SnoreToggle")
+    vim.cmd("RummyToggle")
     assert.are.equals(wins_before, #vim.api.nvim_list_wins(), "The window should have been closed")
   end)
 
   it("renders server-side text correctly", function()
-    vim.cmd("SnoreToggle")
+    vim.cmd("RummyToggle")
     local win = vim.api.nvim_get_current_win()
     local buf = vim.api.nvim_win_get_buf(win)
     
     -- Programmatically trigger a render (simulating server notification)
-    require("snore.ui").render("Hello from Server", false)
+    require("rummy.ui").render("Hello from Server", false)
     
     local lines = vim.api.nvim_buf_get_lines(buf, 0, 1, false)
     assert.are.equals("Hello from Server", lines[1], "The UI should reflect the rendered text")

@@ -1,6 +1,6 @@
-# snore.nvim
+# rummy.nvim
 
-Neovim interface for the SNORE agent service.
+Neovim interface for the Rummy agent service.
 
 ## Installation
 
@@ -8,12 +8,12 @@ Neovim interface for the SNORE agent service.
 
 ```lua
 {
-  "username/snore.nvim",
+  "username/rummy.nvim",
   dependencies = { "nvim-lua/plenary.nvim" },
-  build = "luarocks install --local snore.nvim-0.1.0-1.rockspec",
+  build = "luarocks install --local rummy.nvim-0.1.0-1.rockspec",
   config = function()
     -- Only call setup. Keymaps are NOT applied by default.
-    require("snore").setup()
+    require("rummy").setup()
   end
 }
 ```
@@ -23,8 +23,8 @@ Neovim interface for the SNORE agent service.
 The plugin is "polite" by default and does not impose any keybindings. To use the recommended keybindings, add the following to your configuration:
 
 ```lua
--- Apply the recommended SNORE keybindings
-require("snore").apply_default_keymaps()
+-- Apply the recommended Rummy keybindings
+require("rummy").apply_default_keymaps()
 ```
 
 ### Keybindings Reference
@@ -50,12 +50,12 @@ require("snore").apply_default_keymaps()
 
 | Command | Shorthand | Description |
 | :--- | :--- | :--- |
-| `:SnoreToggle` | `:AI` | Toggle the interaction modal |
-| `:SnoreAsk [p]`| `:AI? [p]` | Inquiry mode |
-| `:SnoreAct [p]`| `:AI: [p]` | Action mode |
-| `:SnoreRun [c]`| `:AI! [c]` | Intelligent run |
-| `:SnoreClear` | `:AI/clear` | Reset session |
-| `:SnoreStop` | `:AI/stop` | Interrupt generation |
+| `:RummyToggle` | `:AI` | Toggle the interaction modal |
+| `:RummyAsk [p]`| `:AI? [p]` | Inquiry mode |
+| `:RummyAct [p]`| `:AI: [p]` | Action mode |
+| `:RummyRun [c]`| `:AI! [c]` | Intelligent run |
+| `:RummyClear` | `:AI/clear` | Reset session |
+| `:RummyStop` | `:AI/stop` | Interrupt generation |
 
 ## Protocol
 

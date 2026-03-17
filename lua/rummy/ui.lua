@@ -1,27 +1,27 @@
 local M = {}
-local client = require("snore.client")
+local client = require("rummy.client")
 
 local win_id = nil
 local bufnr = nil
-local ns_id = vim.api.nvim_create_namespace("snore_ui")
+local ns_id = vim.api.nvim_create_namespace("rummy_ui")
 local active_run_id = nil
 
 -- High-signal colors
 local function setup_highlights()
-  vim.api.nvim_set_hl(0, "SnoreRunHeader", { fg = "#FFFFFF", bg = "#222222", bold = true })
-  vim.api.nvim_set_hl(0, "SnoreTurnHeader", { fg = "#FFFFFF", bg = "#333333", bold = true })
+  vim.api.nvim_set_hl(0, "RummyRunHeader", { fg = "#FFFFFF", bg = "#222222", bold = true })
+  vim.api.nvim_set_hl(0, "RummyTurnHeader", { fg = "#FFFFFF", bg = "#333333", bold = true })
   
   -- Section specific block backgrounds (solid)
-  vim.api.nvim_set_hl(0, "SnoreBlock_HEADERS", { bg = "#000044" })
-  vim.api.nvim_set_hl(0, "SnoreBlock_ASK", { bg = "#002200" })
-  vim.api.nvim_set_hl(0, "SnoreBlock_ACT", { bg = "#002200" })
-  vim.api.nvim_set_hl(0, "SnoreBlock_CONTENT", { bg = "#220022" })
-  vim.api.nvim_set_hl(0, "SnoreBlock_REASONING", { bg = "#331100" })
-  vim.api.nvim_set_hl(0, "SnoreBlock_USAGE", { bg = "#330000" })
-  vim.api.nvim_set_hl(0, "SnoreBlock_CONTEXT", { bg = "#111111" })
+  vim.api.nvim_set_hl(0, "RummyBlock_HEADERS", { bg = "#000044" })
+  vim.api.nvim_set_hl(0, "RummyBlock_ASK", { bg = "#002200" })
+  vim.api.nvim_set_hl(0, "RummyBlock_ACT", { bg = "#002200" })
+  vim.api.nvim_set_hl(0, "RummyBlock_CONTENT", { bg = "#220022" })
+  vim.api.nvim_set_hl(0, "RummyBlock_REASONING", { bg = "#331100" })
+  vim.api.nvim_set_hl(0, "RummyBlock_USAGE", { bg = "#330000" })
+  vim.api.nvim_set_hl(0, "RummyBlock_CONTEXT", { bg = "#111111" })
 end
 
-function _G.SnoreFoldExpr(lnum)
+function _G.RummyFoldExpr(lnum)
   local line = vim.fn.getline(lnum)
   if line:match("^# ") then return ">1" end
   if line:match("^## ") then return ">2" end
@@ -84,25 +84,25 @@ M.render_turn = function(turn)
   -- 1. Handle Run Header
   if turn.run_id ~= active_run_id then
     active_run_id = turn.run_id
-    table.insert(hl_marks, { group = "SnoreRunHeader", start = #all_lines, count = 2, open = true })
+    table.insert(hl_marks, { group = "RummyRunHeader", start = #all_lines, count = 2, open = true })
     table.insert(all_lines, "# Run: " .. tostring(turn.run_title or turn.run_id))
     table.insert(all_lines, "")
   end
 
   -- 2. Build Turn Header
-  table.insert(hl_marks, { group = "SnoreTurnHeader", start = #all_lines, count = 2, open = true })
+  table.insert(hl_marks, { group = "RummyTurnHeader", start = #all_lines, count = 2, open = true })
   table.insert(all_lines, "## Turn: " .. tostring(turn.id))
   table.insert(all_lines, "")
 
   -- 3. Build Sections in MANDATED ORDER
   local sections = {
-    { t = "HEADERS", c = turn.headers, g = "SnoreBlock_HEADERS", wrap = true, open = false },
-    { t = "CONTEXT", is_context = true, g = "SnoreBlock_CONTEXT", open = false },
-    { t = tostring(turn.request_method or "ASK"):upper(), c = turn.request, g = "SnoreBlock_ASK", wrap = false, open = true },
-    { t = "REASONING_CONTENT", c = turn.reasoning_content, g = "SnoreBlock_REASONING", wrap = false, open = false },
-    { t = "CONTENT", c = turn.content, g = "SnoreBlock_CONTENT", wrap = false, open = true },
-    { t = "COMMANDS", c = turn.commands, g = "SnoreBlock_ASK", wrap = true, open = true },
-    { t = "USAGE", c = turn.usage, g = "SnoreBlock_USAGE", wrap = true, open = false },
+    { t = "HEADERS", c = turn.headers, g = "RummyBlock_HEADERS", wrap = true, open = false },
+    { t = "CONTEXT", is_context = true, g = "RummyBlock_CONTEXT", open = false },
+    { t = tostring(turn.request_method or "ASK"):upper(), c = turn.request, g = "RummyBlock_ASK", wrap = false, open = true },
+    { t = "REASONING_CONTENT", c = turn.reasoning_content, g = "RummyBlock_REASONING", wrap = false, open = false },
+    { t = "CONTENT", c = turn.content, g = "RummyBlock_CONTENT", wrap = false, open = true },
+    { t = "COMMANDS", c = turn.commands, g = "RummyBlock_ASK", wrap = true, open = true },
+    { t = "USAGE", c = turn.usage, g = "RummyBlock_USAGE", wrap = true, open = false },
   }
 
   for _, s in ipairs(sections) do

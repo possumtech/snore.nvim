@@ -2,17 +2,17 @@
 set -e
 
 # Setup isolated XDG paths for testing
-export XDG_CONFIG_HOME="/tmp/snore-nvim-demo/config"
-export XDG_DATA_HOME="/tmp/snore-nvim-demo/data"
-export XDG_STATE_HOME="/tmp/snore-nvim-demo/state"
-export XDG_CACHE_HOME="/tmp/snore-nvim-demo/cache"
+export XDG_CONFIG_HOME="/tmp/rummy-nvim-demo/config"
+export XDG_DATA_HOME="/tmp/rummy-nvim-demo/data"
+export XDG_STATE_HOME="/tmp/rummy-nvim-demo/state"
+export XDG_CACHE_HOME="/tmp/rummy-nvim-demo/cache"
 
 mkdir -p "$XDG_CONFIG_HOME/nvim"
 mkdir -p "$XDG_DATA_HOME/luarocks"
 
 # Ensure dependencies are installed via Luarocks in this isolated environment
 echo "--- Installing dependencies from rockspec ---"
-luarocks --tree "$XDG_DATA_HOME/luarocks" install snore.nvim-0.1.0-1.rockspec --only-deps
+luarocks --tree "$XDG_DATA_HOME/luarocks" install rummy.nvim-0.1.0-1.rockspec --only-deps
 
 # Add the local luarocks tree to the package paths
 # We use the output of luarocks path to ensure correctness
@@ -34,15 +34,15 @@ vim.opt.rtp:prepend(lazypath)
 
 require("lazy").setup({
   {
-    "snore",
+    "rummy",
     dir = vim.fn.getcwd(),
     dependencies = {
       "nvim-lua/plenary.nvim",
     },
     config = function()
       vim.opt.termguicolors = true
-      require("snore").setup()
-      require("snore").apply_default_keymaps()
+      require("rummy").setup()
+      require("rummy").apply_default_keymaps()
     end,
   }
 })

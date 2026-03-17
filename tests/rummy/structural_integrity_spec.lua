@@ -1,9 +1,9 @@
-local snore = require("snore")
-local ui = require("snore.ui")
+local rummy = require("rummy")
+local ui = require("rummy.ui")
 
-describe("snore.nvim final structural integrity", function()
+describe("rummy.nvim final structural integrity", function()
   before_each(function()
-    snore.setup()
+    rummy.setup()
   end)
 
   local function get_buffer_text()
@@ -13,7 +13,7 @@ describe("snore.nvim final structural integrity", function()
   end
 
   it("guarantees CONTEXT section is rendered when data exists", function()
-    vim.cmd("SnoreToggle")
+    vim.cmd("RummyToggle")
     ui.render_turn({
       id = "atomic-1",
       active_files = { "main.lua" },

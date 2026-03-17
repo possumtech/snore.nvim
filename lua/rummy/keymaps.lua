@@ -19,14 +19,14 @@ M.setup = function()
   map_if_empty("n", "<leader>ax", ":AI/stop<CR>", "Rummy: Stop Generation")
   map_if_empty("n", "<leader>ag", ":AI/agent<CR>", "Rummy: Select Agent")
 
-  map_if_empty("n", "<leader>aD", ":SnoreAccept<CR>", "Rummy: Accept Change")
-  map_if_empty("n", "<leader>ad", ":SnoreReject<CR>", "Rummy: Reject Change")
-  map_if_empty("n", "<leader>an", ":SnoreNext<CR>", "Rummy: Next Diff")
-  map_if_empty("n", "<leader>ap", ":SnorePrev<CR>", "Rummy: Prev Diff")
+  map_if_empty("n", "<leader>aD", ":RummyAccept<CR>", "Rummy: Accept Change")
+  map_if_empty("n", "<leader>ad", ":RummyReject<CR>", "Rummy: Reject Change")
+  map_if_empty("n", "<leader>an", ":RummyNext<CR>", "Rummy: Next Diff")
+  map_if_empty("n", "<leader>ap", ":RummyPrev<CR>", "Rummy: Prev Diff")
 
   map_if_empty("n", "<leader>at", ":AI/tree<CR>", "Rummy: Context Tree")
   map_if_empty("n", "<leader>aT", ":AI/Tree<CR>", "Rummy: Full Context")
-  map_if_empty("n", "<leader>aN", ":SnoreNextTask<CR>", "Rummy: Perform Next Task")
+  map_if_empty("n", "<leader>aN", ":RummyNextTask<CR>", "Rummy: Perform Next Task")
 
   -- Visual mode mappings
   map_if_empty("v", "<leader>a?", ":<C-U>AI? ", "Rummy: Ask Mode (Selection)")

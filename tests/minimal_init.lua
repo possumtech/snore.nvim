@@ -34,5 +34,5 @@ end
 setup_luarocks()
 
 -- Load the plugin
-require("snore").setup()
-require("snore").apply_default_keymaps()
+require("rummy").setup()
+require("rummy").apply_default_keymaps()

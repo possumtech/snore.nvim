@@ -1,13 +1,13 @@
-local snore = require("snore")
-local ui = require("snore.ui")
+local rummy = require("rummy")
+local ui = require("rummy.ui")
 
-describe("snore.nvim ui/run rendering", function()
+describe("rummy.nvim ui/run rendering", function()
   before_each(function()
-    snore.setup()
+    rummy.setup()
   end)
 
   it("renders a run and its turns with correct markdown levels and extmarks", function()
-    vim.cmd("SnoreToggle")
+    vim.cmd("RummyToggle")
     local bufnr = vim.fn.bufnr("Rummy History")
     
     local run_data = {
@@ -42,7 +42,7 @@ describe("snore.nvim ui/run rendering", function()
     local extmarks = vim.api.nvim_buf_get_extmarks(bufnr, -1, 0, -1, { details = true })
     local found_run_hl = false
     for _, em in ipairs(extmarks) do
-      if em[4].line_hl_group == "SnoreRunHeader" then found_run_hl = true end
+      if em[4].line_hl_group == "RummyRunHeader" then found_run_hl = true end
     end
     assert.is_true(found_run_hl, "Extmark for Run header background must be present")
   end)

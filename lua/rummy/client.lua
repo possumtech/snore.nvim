@@ -58,7 +58,7 @@ local function start_background_job()
             head_hash = project_context.headHash or project_context.head_hash,
             is_complete = true
           }
-          vim.schedule(function() require("snore.ui").render_turn(turn) end)
+          vim.schedule(function() require("rummy.ui").render_turn(turn) end)
         elseif payload.method then
           vim.schedule(function()
             local method = payload.method
@@ -75,15 +75,15 @@ local function start_background_job()
               params.finish_reason = params.finishReason or params.finish_reason
               params.git_root = project_context.gitRoot or project_context.git_root
               params.head_hash = project_context.headHash or project_context.head_hash
-              require("snore.ui").render_turn(params)
+              require("rummy.ui").render_turn(params)
             elseif method == "ui/run" then
-              require("snore.ui").render_run(params)
+              require("rummy.ui").render_run(params)
             elseif method == "ui/render" then
-              require("snore.ui").render(params.text, params.append)
+              require("rummy.ui").render(params.text, params.append)
             elseif method == "ui/notify" then
               vim.notify("Rummy: " .. tostring(params.text), params.level)
             elseif method == "editor/diff" then
-              require("snore.ui").render_diff(params)
+              require("rummy.ui").render_diff(params)
             end
           end)
         end

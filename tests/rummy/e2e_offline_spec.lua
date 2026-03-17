@@ -1,7 +1,7 @@
-local snore = require("snore")
-local ui = require("snore.ui")
+local rummy = require("rummy")
+local ui = require("rummy.ui")
 
-describe("snore.nvim E2E Offline Server Handling", function()
+describe("rummy.nvim E2E Offline Server Handling", function()
   it("emits an error notification and clears state when the server is unreachable", function()
     local notified_msgs = {}
     local original_notify = vim.notify
@@ -10,8 +10,8 @@ describe("snore.nvim E2E Offline Server Handling", function()
     end
 
     -- Stop any existing job to ensure we start fresh
-    pcall(function() require("snore.client").stop() end)
-    snore.setup()
+    pcall(function() require("rummy.client").stop() end)
+    rummy.setup()
     
     -- Trigger an action that requires the server while it's offline
     ui.ask("Hello, are you there?")

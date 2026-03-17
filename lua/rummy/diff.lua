@@ -1,5 +1,5 @@
 local M = {}
-local client = require("snore.client")
+local client = require("rummy.client")
 
 M.accept = function()
   client.send_async("diff/accept", {}, true)

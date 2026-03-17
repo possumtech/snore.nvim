@@ -1,7 +1,7 @@
-local snore = require("snore")
-local ui = require("snore.ui")
+local rummy = require("rummy")
+local ui = require("rummy.ui")
 
-snore.setup()
+rummy.setup()
 
 local raw_lines = {}
 local original_notify = vim.notify

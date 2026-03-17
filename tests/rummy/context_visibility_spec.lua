@@ -1,9 +1,9 @@
-local snore = require("snore")
-local ui = require("snore.ui")
+local rummy = require("rummy")
+local ui = require("rummy.ui")
 
-describe("snore.nvim context visibility", function()
+describe("rummy.nvim context visibility", function()
   before_each(function()
-    snore.setup()
+    rummy.setup()
   end)
 
   local function get_buffer_text()

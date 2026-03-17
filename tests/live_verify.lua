@@ -1,7 +1,7 @@
-local snore = require("snore")
-local ui = require("snore.ui")
+local rummy = require("rummy")
+local ui = require("rummy.ui")
 
-snore.setup()
+rummy.setup()
 ui.ask("Return a very brief message about the capital of Kenya.")
 
 -- Wait for the server to respond and the UI to render

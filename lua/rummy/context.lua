@@ -1,5 +1,5 @@
 local M = {}
-local client = require("snore.client")
+local client = require("rummy.client")
 
 M.add_active = function(file)
   client.send_async("context/add", { path = file, type = "active" }, true)
