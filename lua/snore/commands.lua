@@ -90,7 +90,7 @@ M.setup = function()
         local cmd_name = mapping[sub] or ("Snore" .. sub:sub(1, 1):upper() .. sub:sub(2))
         local ok, err = pcall(vim.cmd, cmd_name .. " " .. sub_args)
         if not ok then
-          vim.notify("SNORE: Unknown or failed command /" .. sub .. ": " .. tostring(err), vim.log.levels.ERROR)
+          vim.notify("Rummy: Unknown or failed command /" .. sub .. ": " .. tostring(err), vim.log.levels.ERROR)
         end
       end
     else

@@ -10,6 +10,8 @@ local active_run_id = nil
 local function setup_highlights()
   vim.api.nvim_set_hl(0, "SnoreRunHeader", { fg = "#FFFFFF", bg = "#222222", bold = true })
   vim.api.nvim_set_hl(0, "SnoreTurnHeader", { fg = "#FFFFFF", bg = "#333333", bold = true })
+  
+  -- Section specific block backgrounds (solid)
   vim.api.nvim_set_hl(0, "SnoreBlock_HEADERS", { bg = "#000044" })
   vim.api.nvim_set_hl(0, "SnoreBlock_ASK", { bg = "#002200" })
   vim.api.nvim_set_hl(0, "SnoreBlock_ACT", { bg = "#002200" })
@@ -31,7 +33,7 @@ end
 local function setup_buf(buf)
   vim.api.nvim_set_option_value("buftype", "nofile", { buf = buf })
   vim.api.nvim_set_option_value("filetype", "markdown", { buf = buf })
-  vim.api.nvim_buf_set_name(buf, "SNORE History")
+  vim.api.nvim_buf_set_name(buf, "Rummy History")
   vim.api.nvim_set_option_value("modifiable", false, { buf = buf })
   setup_highlights()
 end
@@ -60,6 +62,16 @@ end
 
 M.setup = function()
   active_run_id = nil
+  if bufnr and vim.api.nvim_buf_is_valid(bufnr) then
+    vim.api.nvim_buf_delete(bufnr, { force = true })
+  end
+  -- Also find by name just in case bufnr was lost
+  local existing = vim.fn.bufnr("Rummy History")
+  if existing ~= -1 then
+    vim.api.nvim_buf_delete(existing, { force = true })
+  end
+  bufnr = nil
+  win_id = nil
   setup_highlights()
 end
 
@@ -89,6 +101,7 @@ M.render_turn = function(turn)
     { t = tostring(turn.request_method or "ASK"):upper(), c = turn.request, g = "SnoreBlock_ASK", wrap = false, open = true },
     { t = "REASONING_CONTENT", c = turn.reasoning_content, g = "SnoreBlock_REASONING", wrap = false, open = false },
     { t = "CONTENT", c = turn.content, g = "SnoreBlock_CONTENT", wrap = false, open = true },
+    { t = "COMMANDS", c = turn.commands, g = "SnoreBlock_ASK", wrap = true, open = true },
     { t = "USAGE", c = turn.usage, g = "SnoreBlock_USAGE", wrap = true, open = false },
   }
 
@@ -154,7 +167,7 @@ M.render_turn = function(turn)
 
   -- 5. Atomic Folding & Focus
   if win_id and vim.api.nvim_win_is_valid(win_id) then
-    local title = string.format(" %s: %s%s ", tostring(turn.model or "SNORE"), turn.is_complete and "complete" or "streaming", turn.finish_reason and (" (" .. turn.finish_reason .. ")") or "")
+    local title = string.format(" %s: %s%s ", tostring(turn.model or "Rummy"), turn.is_complete and "complete" or "streaming", turn.finish_reason and (" (" .. turn.finish_reason .. ")") or "")
     vim.api.nvim_win_set_config(win_id, { title = title, title_pos = "center" })
     vim.api.nvim_win_call(win_id, function()
       vim.cmd("setlocal foldmethod=manual")
@@ -198,7 +211,7 @@ M.toggle = function()
   win_id = vim.api.nvim_open_win(bufnr, true, {
     relative = "editor", width = width, height = height,
     row = math.floor((vim.o.lines - height) / 2), col = math.floor((vim.o.columns - width) / 2),
-    style = "minimal", border = "rounded", title = " SNORE ", title_pos = "center",
+    style = "minimal", border = "rounded", title = " Rummy ", title_pos = "center",
   })
   vim.api.nvim_set_option_value("foldmethod", "manual", { win = win_id })
   vim.api.nvim_set_option_value("conceallevel", 2, { win = win_id })

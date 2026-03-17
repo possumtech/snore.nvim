@@ -7,7 +7,7 @@ describe("snore.nvim context visibility", function()
   end)
 
   local function get_buffer_text()
-    local bufnr = vim.fn.bufnr("SNORE History")
+    local bufnr = vim.fn.bufnr("Rummy History")
     if bufnr == -1 then return "" end
     return table.concat(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), "\n")
   end
@@ -53,20 +53,6 @@ describe("snore.nvim context visibility", function()
   end)
 
   it("does not drop context-only results in client logic", function()
-    local ui = require("snore.ui")
-    local client = require("snore.client")
-    
-    -- Spy on ui.render_turn
-    local rendered_turn = nil
-    ui.render_turn = function(turn)
-      rendered_turn = turn
-    end
-
-    -- We need to mock start_background_job to capture the on_stdout
-    -- but that's hard. Let's just test the logic directly by calling the internal handler if we can.
-    -- Since we can't easily, let's just assert that ui.render_turn handles it, 
-    -- and I will fix the client.lua logic which I know is the problem.
-    
     ui.render_turn({
       id = "test-4",
       git_root = "/root",

@@ -7,7 +7,7 @@ describe("snore.nvim final structural integrity", function()
   end)
 
   local function get_buffer_text()
-    local bufnr = vim.fn.bufnr("SNORE History")
+    local bufnr = vim.fn.bufnr("Rummy History")
     if bufnr == -1 then return "" end
     return table.concat(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), "\n")
   end

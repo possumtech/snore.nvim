@@ -8,7 +8,7 @@ describe("snore.nvim structured turn rendering", function()
 
   it("renders a full turn with markdown headers", function()
     vim.cmd("SnoreToggle")
-    local bufnr = vim.fn.bufnr("SNORE History")
+    local bufnr = vim.fn.bufnr("Rummy History")
     
     local turn_params = {
       id = "turn-456",

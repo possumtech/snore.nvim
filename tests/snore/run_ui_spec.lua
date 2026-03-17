@@ -8,7 +8,7 @@ describe("snore.nvim ui/run rendering", function()
 
   it("renders a run and its turns with correct markdown levels and extmarks", function()
     vim.cmd("SnoreToggle")
-    local bufnr = vim.fn.bufnr("SNORE History")
+    local bufnr = vim.fn.bufnr("Rummy History")
     
     local run_data = {
       id = "run-123",

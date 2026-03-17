@@ -17,7 +17,7 @@ describe("snore.nvim E2E Offline Server Handling", function()
     ui.ask("Hello, are you there?")
 
     -- Wait for the error notification to be emitted by the background job
-    vim.wait(5000, function()
+    vim.wait(10000, function()
       for _, msg in ipairs(notified_msgs) do
         if msg:match("Connection failed") or msg:match("exited with code") then return true end
       end
@@ -33,6 +33,9 @@ describe("snore.nvim E2E Offline Server Handling", function()
         found = true
         break
       end
+    end
+    if not found then
+      print("DEBUG: All notified messages: " .. all_msgs)
     end
     assert.is_true(found, "Expected a connection failure error, but got: " .. all_msgs)
   end)

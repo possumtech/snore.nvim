@@ -28,14 +28,17 @@ local function start_background_job()
           local method = tostring(req_meta.method):upper()
           
           if method == "INIT" then
-            project_context = result.context
+            project_context = result.context or {}
             return 
           end
 
+          local model_info = result.model or {}
+          local model_name = type(model_info) == "table" and model_info.display or tostring(model_info)
+          
           local turn = {
             id = payload.id,
-            run_id = result.runId,
-            run_title = result.runTitle,
+            run_id = result.runId or payload.id,
+            run_title = result.runTitle or result.runId or payload.id,
             request_method = tostring(req_meta.method):upper(),
             request = req_meta.prompt,
             headers = vim.json.encode({ 
@@ -44,46 +47,41 @@ local function start_background_job()
               usage = result.usage
             }),
             usage = vim.json.encode(result.usage),
-            model = result.model.display,
+            model = model_name,
             finish_reason = result.finishReason,
-            active_files = result.activeFiles,
-            diffs = result.diffs,
+            active_files = result.activeFiles or result.active_files,
+            diffs = result.diffs or result.patches,
+            commands = result.commands,
             content = result.content,
             reasoning_content = result.reasoning,
-            git_root = project_context.gitRoot,
-            head_hash = project_context.headHash,
+            git_root = project_context.gitRoot or project_context.git_root,
+            head_hash = project_context.headHash or project_context.head_hash,
             is_complete = true
           }
           vim.schedule(function() require("snore.ui").render_turn(turn) end)
         elseif payload.method then
           vim.schedule(function()
             local method = payload.method
-            local params = payload.params
+            local params = payload.params or {}
             if method == "ui/turn" then
-              local turn = {
-                id = params.id,
-                model = params.model.display,
-                request_method = tostring(params.request_method):upper(),
-                request = params.request,
-                run_id = params.runId,
-                run_title = params.runTitle,
-                active_files = params.activeFiles,
-                diffs = params.diffs,
-                content = params.content,
-                reasoning_content = params.reasoning,
-                finish_reason = params.finishReason,
-                usage = vim.json.encode(params.usage),
-                git_root = project_context.gitRoot,
-                head_hash = project_context.headHash,
-                is_complete = params.isComplete
-              }
-              require("snore.ui").render_turn(turn)
+              local model_info = params.model or {}
+              local model_name = type(model_info) == "table" and model_info.display or tostring(model_info)
+              
+              params.model = model_name
+              params.request_method = tostring(params.request_method or "ASK"):upper()
+              params.run_id = params.runId or params.run_id or ("run-" .. (params.id or "stream"))
+              params.run_title = params.runTitle or params.run_title or params.run_id
+              params.active_files = params.activeFiles or params.active_files
+              params.finish_reason = params.finishReason or params.finish_reason
+              params.git_root = project_context.gitRoot or project_context.git_root
+              params.head_hash = project_context.headHash or project_context.head_hash
+              require("snore.ui").render_turn(params)
             elseif method == "ui/run" then
               require("snore.ui").render_run(params)
             elseif method == "ui/render" then
               require("snore.ui").render(params.text, params.append)
             elseif method == "ui/notify" then
-              vim.notify("SNORE: " .. tostring(params.text), params.level)
+              vim.notify("Rummy: " .. tostring(params.text), params.level)
             elseif method == "editor/diff" then
               require("snore.ui").render_diff(params)
             end
@@ -96,14 +94,14 @@ local function start_background_job()
               is_initialized = false
               pending_queue = {}
             end
-            vim.notify("SNORE Error: " .. tostring(payload.error.message), vim.log.levels.ERROR)
+            vim.notify("Rummy Error: " .. tostring(payload.error.message), vim.log.levels.ERROR)
           end)
         end
       end
     end,
     on_stderr = function(_, line)
       if not line or line == "" or line:match("^E%d+:") or line:match("deadly signal") or line:match("Nvim: Finished") then return end
-      vim.schedule(function() vim.notify("SNORE Background Error: " .. line, vim.log.levels.ERROR) end)
+      vim.schedule(function() vim.notify("Rummy Background Error: " .. line, vim.log.levels.ERROR) end)
     end,
     on_exit = function(_, code)
       background_job = nil
@@ -114,7 +112,7 @@ local function start_background_job()
           init_pending = false
           is_initialized = false
           pending_queue = {}
-          vim.notify("SNORE Error: Background process exited with code " .. code .. ". Connection failed.", vim.log.levels.ERROR)
+          vim.notify("Rummy Error: Background process exited with code " .. code .. ". Connection failed.", vim.log.levels.ERROR)
         end)
       end
     end,

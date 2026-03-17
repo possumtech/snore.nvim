@@ -6,7 +6,7 @@ snore.setup()
 local raw_lines = {}
 local original_notify = vim.notify
 vim.notify = function(msg, level)
-  if tostring(msg):match("SNORE RAW:") then
+  if tostring(msg):match("Rummy RAW:") then
     table.insert(raw_lines, msg)
   end
   original_notify(msg, level)

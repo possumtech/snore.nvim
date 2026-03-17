@@ -9,7 +9,7 @@ describe("snore.nvim full chain integration", function()
   it("automatically renders text in the modal when the background process emits JSON-RPC", function()
     -- 1. Open the modal
     vim.cmd("SnoreToggle")
-    local bufnr = vim.fn.bufnr("SNORE History")
+    local bufnr = vim.fn.bufnr("Rummy History")
     assert.are_not.equals(-1, bufnr, "History buffer should exist")
 
     -- 2. Define a fake 'server message'
