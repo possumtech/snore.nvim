@@ -68,62 +68,24 @@ local function format_json(val)
   if ok and not is_empty(data) then return vim.inspect(data) end
   return val
 end
-
-local function extract_tag(xml, tag)
-  if not xml then return nil end
-  local pattern = "<" .. tag .. "[^>]*>(.-)</" .. tag .. ">"
-  local res = xml:match(pattern)
-  if not res then
-    pattern = "<" .. tag .. "[^>]*/>" -- empty tag
-    if xml:match(pattern) then return "" end
-  end
-  return res
-end
-
--- Helper to find the specific active tag (ask or act) inside user
-local function extract_user_tag(xml)
-  local user_content = extract_tag(xml, "user")
-  if not user_content then return nil end
-  return user_content:match("<ask[^>]*>.-</ask>") or user_content:match("<act[^>]*>.-</act>") or user_content
-end
-
-M.render_xml_turn = function(run_id, xml)
-  local seq_str = xml:match('sequence="([^"]+)"')
-  local s_seq = tonumber(seq_str) or 0
-  
-  local assistant_xml = extract_tag(xml, "assistant") or ""
-  local content_tag = extract_tag(assistant_xml, "content")
-  local raw_payload = content_tag or assistant_xml
+M.render_json_turn = function(run_id, data)
+  if is_empty(data) then return end
+  local role = type(data.role) == "table" and data.role or {}
+  local assistant = type(role.assistant) == "table" and role.assistant or {}
 
   local turn = {
-    id = run_id .. "-" .. s_seq,
-    display_id = s_seq, 
+    id = run_id .. "-" .. tostring(data.sequence or data.turn or os.time()),
+    display_id = data.sequence or data.turn,
     run_id = run_id,
-    system = extract_tag(xml, "system"),
-    request = extract_user_tag(xml),
-    content = raw_payload,
+    system = role.system,
+    request = role.user,
+    content = assistant.content, -- Raw truth for diagnosis
+    reasoning_content = assistant.reasoning,
+    response = data.response or assistant.response, 
+    short = data.short or assistant.short,
+    active_files = (type(data.context) == "table" and type(data.context.files) == "table") and data.context.files or {},
     is_complete = true
   }
-
-  -- Extract granular tags (raw truth)
-  turn.tasks = extract_tag(raw_payload, "tasks")
-  turn.known = extract_tag(raw_payload, "known")
-  turn.unknown = extract_tag(raw_payload, "unknown")
-  turn.analysis = extract_tag(raw_payload, "analysis")
-  turn.summary = extract_tag(raw_payload, "summary")
-
-  -- Extract file context
-  local context_xml = extract_tag(xml, "context") or ""
-  local files_xml = extract_tag(context_xml, "files") or ""
-  turn.active_files = {}
-  for file_xml in files_xml:gmatch("<file(.-)</file>") do
-    local path = file_xml:match('path="([^"]+)"')
-    local content = file_xml:match(">(.*)")
-    if path then
-      table.insert(turn.active_files, { path = path, content = content })
-    end
-  end
-
   M.render_turn(turn)
 end
 
@@ -131,14 +93,18 @@ M.setup = function()
   active_run_id = nil
   turn_marks = {}
   if bufnr and vim.api.nvim_buf_is_valid(bufnr) then
-    vim.api.nvim_buf_delete(bufnr, { force = true })
+    vim.api.nvim_set_option_value("modifiable", true, { buf = bufnr })
+    vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, {})
+    vim.api.nvim_buf_clear_namespace(bufnr, ns_id, 0, -1)
+    vim.api.nvim_set_option_value("modifiable", false, { buf = bufnr })
+  else
+    bufnr = nil
   end
   -- Also find by name just in case bufnr was lost
   local existing = vim.fn.bufnr("Rummy History")
-  if existing ~= -1 then
+  if existing ~= -1 and existing ~= bufnr then
     vim.api.nvim_buf_delete(existing, { force = true })
   end
-  bufnr = nil
   win_id = nil
   setup_highlights()
 end
@@ -169,13 +135,10 @@ M.render_turn = function(turn)
     { t = "CONTEXT", is_context = true, g = "RummyBlock_CONTEXT", open = false },
     { t = "HISTORY", c = turn.full_history, g = "RummyBlock_HISTORY", wrap = true, open = false },
     { t = tostring(turn.request_method or "ASK"):upper(), c = turn.request, g = "RummyBlock_REQUEST", wrap = false, open = false },
-    { t = "TASKS", c = turn.tasks, g = "RummyBlock_HEADERS", wrap = false, open = false },
-    { t = "KNOWN", c = turn.known, g = "RummyBlock_HEADERS", wrap = false, open = false },
-    { t = "UNKNOWN", c = turn.unknown, g = "RummyBlock_HEADERS", wrap = false, open = false },
-    { t = "REASONING_CONTENT", c = turn.reasoning_content, g = "RummyBlock_REASONING", wrap = false, open = false },
+    { t = "REASONING", c = turn.reasoning_content, g = "RummyBlock_REASONING", wrap = false, open = false },
     { t = "CONTENT", c = turn.content, g = "RummyBlock_CONTENT", wrap = false, open = true },
-    { t = "ANALYSIS", c = turn.analysis, g = "RummyBlock_REASONING", wrap = false, open = false },
-    { t = "SUMMARY", c = turn.summary, g = "RummyBlock_CONTENT", wrap = false, open = true },
+    { t = "RESPONSE", c = turn.response, g = "RummyBlock_REASONING", wrap = false, open = false },
+    { t = "SHORT", c = turn.short, g = "RummyBlock_CONTENT", wrap = false, open = true },
     { t = "COMMANDS", c = turn.commands, g = "RummyBlock_COMMANDS", wrap = true, open = false },
     { t = "USAGE", c = turn.usage, g = "RummyBlock_USAGE", wrap = true, open = false },
   }
@@ -183,27 +146,32 @@ M.render_turn = function(turn)
   for _, s in ipairs(sections) do
     local block_content = {}
     if s.is_context then
-      if turn.active_files and #turn.active_files > 0 then
+      if turn.active_files and type(turn.active_files) == "table" and #turn.active_files > 0 then
         table.insert(block_content, "#### ACTIVE_FILES")
         for _, f in ipairs(turn.active_files) do
-          if type(f) == "table" and f.path and f.content then
-            table.insert(block_content, "- " .. f.path)
-            table.insert(block_content, "```" .. (f.path:match("%.([^.]+)$") or "text"))
-            for _, fl in ipairs(vim.split(f.content, "\n")) do table.insert(block_content, fl) end
+          if type(f) == "table" and not is_empty(f.path) and not is_empty(f.content) then
+            table.insert(block_content, "- " .. tostring(f.path))
+            table.insert(block_content, "```" .. (tostring(f.path):match("%.([^.]+)$") or "text"))
+            for _, fl in ipairs(vim.split(tostring(f.content), "\n")) do table.insert(block_content, fl) end
             table.insert(block_content, "```")
           else
-            table.insert(block_content, "- " .. (type(f) == "table" and f.path or f))
+            local p = type(f) == "table" and f.path or f
+            if not is_empty(p) then
+              table.insert(block_content, "- " .. tostring(p))
+            end
           end
         end
         table.insert(block_content, "")
       end
-      if turn.diffs and #turn.diffs > 0 then
+      if turn.diffs and type(turn.diffs) == "table" and #turn.diffs > 0 then
         table.insert(block_content, "#### DIFFS")
         for _, d in ipairs(turn.diffs) do
-          table.insert(block_content, "File: " .. tostring(d.file or "unknown"))
-          table.insert(block_content, "```diff")
-          for _, dl in ipairs(vim.split(d.patch or "", "\n")) do table.insert(block_content, dl) end
-          table.insert(block_content, "```")
+          if type(d) == "table" and not is_empty(d.patch) then
+            table.insert(block_content, "File: " .. tostring(d.file or "unknown"))
+            table.insert(block_content, "```diff")
+            for _, dl in ipairs(vim.split(tostring(d.patch), "\n")) do table.insert(block_content, dl) end
+            table.insert(block_content, "```")
+          end
         end
         table.insert(block_content, "")
       end
@@ -319,17 +287,6 @@ M.render_turn = function(turn)
   end
 end
 
-M.render_run = function(run)
-  -- Clear the existing history buffer for this run to avoid duplication
-  -- if we're receiving the full history in a single payload.
-  M.setup() 
-  for _, turn in ipairs(run.turns or {}) do
-    turn.run_id = turn.run_id or run.id
-    turn.run_title = turn.run_title or run.title
-    M.render_turn(turn)
-  end
-end
-
 M.render_diff = function(params)
   M.render_turn({ id = "diff-" .. os.time(), request_method = "DIFF", request = "Proposed change", diffs = { params }, is_complete = true })
 end
@@ -347,7 +304,8 @@ M.toggle = function()
     row = math.floor((vim.o.lines - height) / 2), col = math.floor((vim.o.columns - width) / 2),
     style = "minimal", border = "rounded", title = " Rummy ", title_pos = "center",
   })
-  vim.api.nvim_set_option_value("foldmethod", "manual", { win = win_id })
+  vim.api.nvim_set_option_value("foldmethod", "expr", { win = win_id })
+  vim.api.nvim_set_option_value("foldexpr", "v:lua.RummyFoldExpr(v:lnum)", { win = win_id })
   vim.api.nvim_set_option_value("conceallevel", 2, { win = win_id })
 end
 

@@ -33,15 +33,12 @@ local function start_background_job()
               project_context = result.context or {}
             else
               -- ask/act RPC results are now lightweight status objects.
-              -- Turn content is delivered via run/step/completed notifications.
               if result.status then
-                local log_msg = string.format("Rummy: %s (Turn %s)", result.status, tostring(result.turn or "?"))
-                vim.schedule(function() 
-                  -- Only notify if there's an interesting status or error
-                  if result.status == "error" then
-                    vim.notify(log_msg, vim.log.levels.ERROR)
-                  end
-                end)
+                local turn_id = result.turn or result.sequence or payload.id
+                local log_msg = string.format("Rummy: %s (Turn %s)", result.status, tostring(turn_id))
+                if result.status == "error" then
+                  vim.schedule(function() vim.notify(log_msg, vim.log.levels.ERROR) end)
+                end
               end
             end
           end
@@ -49,29 +46,19 @@ local function start_background_job()
           vim.schedule(function()
             local method = payload.method
             local params = payload.params or {}
-            if method == "ui/turn" then
-              local model_info = params.model or {}
-              local model_name = type(model_info) == "table" and model_info.display or tostring(model_info)
-              
-              params.model = model_name
-              params.request_method = tostring(params.request_method or "ASK"):upper()
-              params.run_id = params.runId or params.run_id or ("run-" .. (params.id or "stream"))
-              params.run_title = params.runTitle or params.run_title or params.run_id
-              params.active_files = params.activeFiles or params.active_files
-              params.system = params.systemPrompt or params.system
-              params.full_history = params.fullHistory or params.history
-              params.finish_reason = params.finishReason or params.finish_reason
-              params.git_root = project_context.gitRoot or project_context.git_root
-              params.head_hash = project_context.headHash or project_context.head_hash
-              require("rummy.ui").render_turn(params)
-            elseif method == "ui/run" then
-              require("rummy.ui").render_run(params)
+            if method == "run/step/completed" then
+              if params.turn then
+                require("rummy.ui").render_json_turn(params.runId, params.turn)
+              end
+            elseif method == "run/step/user_prompt" then
+              vim.ui.input({ prompt = "Rummy prompt: ", default = params.default or "" }, function(input)
+                M.send("run/step/response", { runId = params.runId, response = input or "" })
+              end)
+            elseif method == "run/progress" then
+              -- Update status bar or temporary UI
+              vim.api.nvim_echo({{ "Rummy: " .. tostring(params.status or "Thinking..."), "None" }}, false, {})
             elseif method == "ui/render" then
               require("rummy.ui").render(params.text, params.append)
-            elseif method == "run/step/completed" then
-              if params.turnXml then
-                require("rummy.ui").render_xml_turn(params.runId, params.turnXml)
-              end
             elseif method == "ui/notify" then
               vim.notify("Rummy: " .. tostring(params.text), params.level)
             elseif method == "editor/diff" then
@@ -157,8 +144,20 @@ M.send_async = function(method, params, is_notification)
   vim.schedule(function() M.send(method, params, is_notification) end)
 end
 
-M.get_discovery_metadata = function()
-  return discovery_metadata
+M.get_active_files = function()
+  local files = {}
+  local bufs = vim.api.nvim_list_bufs()
+  for _, buf in ipairs(bufs) do
+    if vim.api.nvim_buf_is_loaded(buf) then
+      local name = vim.api.nvim_buf_get_name(buf)
+      if name ~= "" and vim.loop.fs_stat(name) then
+        if not name:match("Rummy History$") then
+          table.insert(files, name)
+        end
+      end
+    end
+  end
+  return files
 end
 
 return M

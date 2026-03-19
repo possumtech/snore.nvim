@@ -9,14 +9,14 @@ M.setup = function()
   vim.api.nvim_create_user_command("RummyAsk", function(opts)
     require("rummy.client").send("ask", {
       prompt = opts.args,
-      activeFiles = {}
+      activeFiles = require("rummy.client").get_active_files()
     })
   end, { nargs = "?" })
 
   vim.api.nvim_create_user_command("RummyAct", function(opts)
     require("rummy.client").send("act", {
       prompt = opts.args,
-      activeFiles = {}
+      activeFiles = require("rummy.client").get_active_files()
     })
   end, { nargs = "?" })
 
