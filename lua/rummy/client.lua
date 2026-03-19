@@ -47,6 +47,7 @@ local function start_background_job()
             local method = payload.method
             local params = payload.params or {}
             if method == "run/step/completed" then
+              vim.schedule(function() vim.api.nvim_echo({{ "" }}, false, {}) end) -- Clear progress
               if params.turn then
                 require("rummy.ui").render_json_turn(params.runId, params.turn)
               end
@@ -56,7 +57,9 @@ local function start_background_job()
               end)
             elseif method == "run/progress" then
               -- Update status bar or temporary UI
-              vim.api.nvim_echo({{ "Rummy: " .. tostring(params.status or "Thinking..."), "None" }}, false, {})
+              vim.schedule(function()
+                vim.api.nvim_echo({{ "Rummy: " .. tostring(params.status or "Thinking..."), "None" }}, false, {})
+              end)
             elseif method == "ui/render" then
               require("rummy.ui").render(params.text, params.append)
             elseif method == "ui/notify" then

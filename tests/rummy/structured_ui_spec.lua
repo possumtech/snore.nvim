@@ -52,14 +52,12 @@ describe("rummy.nvim structured turn rendering", function()
     local bufnr = vim.fn.bufnr("Rummy History")
     local turn_data = {
       sequence = 5,
-      role = {
-        system = "Role system prompt",
-        user = "Role user prompt",
-        assistant = {
-          content = "Raw assistant content",
-          response = "Granular response",
-          short = "Concise short"
-        }
+      system = "Role system prompt",
+      user = "Role user prompt",
+      assistant = {
+        content = "Raw assistant content",
+        response = "Granular response",
+        short = "Concise short"
       }
     }
 

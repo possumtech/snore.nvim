@@ -8,8 +8,8 @@ describe("rummy.nvim crash prevention", function()
       id = "test-run-0",
       display_id = 0,
       run_id = "test-run",
-      active_files = {
-        { path = "test.lua", content = null_val } 
+      context = {
+        files = { { path = "test.lua", content = null_val } }
       },
       content = "Some content",
       is_complete = true

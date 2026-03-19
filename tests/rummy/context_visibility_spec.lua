@@ -12,17 +12,16 @@ describe("rummy.nvim context visibility", function()
     return table.concat(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), "\n")
   end
 
-  it("renders ### CONTEXT when active_files are present", function()
+  it("renders ### CONTEXT when files are present in context", function()
     ui.render_turn({
       id = "test-1",
-      active_files = { "file1.lua", "file2.lua" },
+      context = "<context><files><file path=\"file1.lua\" /></files></context>",
       content = "Some content"
     })
     
     local text = get_buffer_text()
-    assert.is_not_nil(text:match("### CONTEXT"), "### CONTEXT section should be present for active_files")
-    assert.is_not_nil(text:match("#### ACTIVE_FILES"), "#### ACTIVE_FILES section should be present")
-    assert.is_not_nil(text:match("file1%.lua"), "File names should be present")
+    assert.is_not_nil(text:match("### CONTEXT"), "### CONTEXT section should be present for files")
+    assert.is_not_nil(text:match("file1%.lua"), "file1.lua should be present in context dump")
   end)
 
   it("renders ### CONTEXT when diffs are present", function()

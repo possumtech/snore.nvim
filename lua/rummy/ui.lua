@@ -61,13 +61,6 @@ local function is_empty(val)
   return false
 end
 
-local function format_json(val)
-  if is_empty(val) then return nil end
-  if type(val) == "table" then return vim.inspect(val) end
-  local ok, data = pcall(vim.json.decode, val)
-  if ok and not is_empty(data) then return vim.inspect(data) end
-  return val
-end
 M.render_json_turn = function(run_id, data)
   if is_empty(data) then return end
   local assistant = type(data.assistant) == "table" and data.assistant or {}
@@ -78,12 +71,13 @@ M.render_json_turn = function(run_id, data)
     run_id = run_id,
     system = data.system,
     request = data.user,
-    content = assistant.content, -- Raw truth for diagnosis
+    request_method = data.method,
+    content = assistant.content,
     reasoning_content = assistant.reasoning,
-    -- Strictly use server-provided JSON fields. No fallbacks.
-    response = data.response or assistant.response, 
+    response = data.response or assistant.response,
     short = data.short or assistant.short,
-    context = data.context, -- Pass raw context object for XML rendering
+    usage = data.usage or assistant.usage,
+    context = data.context,
     is_complete = true
   }
   M.render_turn(turn)
@@ -132,12 +126,12 @@ M.render_turn = function(turn)
   local sections = {
     { t = "HEADERS", c = turn.headers, g = "RummyBlock_HEADERS", wrap = true, open = false },
     { t = "SYSTEM", c = turn.system, g = "RummyBlock_SYSTEM", wrap = false, open = false },
-    { t = "CONTEXT", is_context = true, g = "RummyBlock_CONTEXT", open = false },
+    { t = "CONTEXT", c = turn.context, g = "RummyBlock_CONTEXT", wrap = false, open = false },
     { t = "HISTORY", c = turn.full_history, g = "RummyBlock_HISTORY", wrap = true, open = false },
-    { t = tostring(turn.request_method or "ASK"):upper(), c = turn.request, g = "RummyBlock_REQUEST", wrap = false, open = false },
+    { t = tostring(turn.request_method or "ASK"):upper(), c = turn.request, g = "RummyBlock_REQUEST", wrap = false, open = true },
     { t = "REASONING", c = turn.reasoning_content, g = "RummyBlock_REASONING", wrap = false, open = false },
-    { t = "CONTENT", c = turn.content, g = "RummyBlock_CONTENT", wrap = false, open = true },
-    { t = "RESPONSE", c = turn.response, g = "RummyBlock_REASONING", wrap = false, open = false },
+    { t = "CONTENT", c = turn.content, g = "RummyBlock_CONTENT", wrap = false, open = false },
+    { t = "RESPONSE", c = turn.response, g = "RummyBlock_REASONING", wrap = false, open = true },
     { t = "SHORT", c = turn.short, g = "RummyBlock_CONTENT", wrap = false, open = true },
     { t = "COMMANDS", c = turn.commands, g = "RummyBlock_COMMANDS", wrap = true, open = false },
     { t = "USAGE", c = turn.usage, g = "RummyBlock_USAGE", wrap = true, open = false },
@@ -145,45 +139,20 @@ M.render_turn = function(turn)
 
   for _, s in ipairs(sections) do
     local block_content = {}
-    if s.is_context then
-      if type(turn.context) == "table" then
-        table.insert(block_content, "<context>")
-        
-        if not is_empty(turn.context.persona) then
-          table.insert(block_content, string.format("  <persona>%s</persona>", tostring(turn.context.persona)))
-        end
-
-        if type(turn.context.skills) == "table" and #turn.context.skills > 0 then
-          table.insert(block_content, "  <skills>")
-          for _, sname in ipairs(turn.context.skills) do
-            table.insert(block_content, string.format("    <skill name=\"%s\" />", tostring(sname)))
-          end
-          table.insert(block_content, "  </skills>")
-        end
-
-        if type(turn.context.files) == "table" and #turn.context.files > 0 then
-          table.insert(block_content, "  <files>")
-          for _, f in ipairs(turn.context.files) do
-            local attrs = ""
-            if not is_empty(f.path) then attrs = attrs .. string.format(' path="%s"', tostring(f.path)) end
-            if not is_empty(f.status) then attrs = attrs .. string.format(' status="%s"', tostring(f.status)) end
-            
-            if is_empty(f.content) then
-              table.insert(block_content, string.format("    <file%s />", attrs))
-            else
-              table.insert(block_content, string.format("    <file%s>", attrs))
-              for _, fl in ipairs(vim.split(tostring(f.content), "\n")) do
-                table.insert(block_content, "      " .. fl)
-              end
-              table.insert(block_content, "    </file>")
-            end
-          end
-          table.insert(block_content, "  </files>")
-        end
-        
-        table.insert(block_content, "</context>")
+    if not is_empty(s.c) then
+      local text = type(s.c) == "table" and vim.inspect(s.c) or tostring(s.c)
+      if s.wrap then
+        table.insert(block_content, "```json")
+        for _, l in ipairs(vim.split(text, "\n")) do table.insert(block_content, l) end
+        table.insert(block_content, "```")
+      else
+        for _, l in ipairs(vim.split(text, "\n")) do table.insert(block_content, l) end
       end
+      table.insert(block_content, "")
+    end
 
+    -- Internal fallbacks for Diffs/Repo metadata
+    if s.t == "CONTEXT" then
       if turn.diffs and type(turn.diffs) == "table" and #turn.diffs > 0 then
         table.insert(block_content, "#### DIFFS")
         for _, d in ipairs(turn.diffs) do
@@ -200,18 +169,6 @@ M.render_turn = function(turn)
         table.insert(block_content, "#### REPO")
         table.insert(block_content, "Root: " .. tostring(turn.git_root))
         if not is_empty(turn.head_hash) then table.insert(block_content, "HEAD: " .. tostring(turn.head_hash)) end
-        table.insert(block_content, "")
-      end
-    else
-      local c = (s.wrap and format_json(s.c)) or s.c
-      if not is_empty(c) then
-        if s.wrap then
-          table.insert(block_content, "```json")
-          for _, l in ipairs(vim.split(tostring(c), "\n")) do table.insert(block_content, l) end
-          table.insert(block_content, "```")
-        else
-          for _, l in ipairs(vim.split(tostring(c), "\n")) do table.insert(block_content, l) end
-        end
         table.insert(block_content, "")
       end
     end

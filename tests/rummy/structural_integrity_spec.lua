@@ -16,14 +16,14 @@ describe("rummy.nvim final structural integrity", function()
     vim.cmd("RummyToggle")
     ui.render_turn({
       id = "atomic-1",
-      active_files = { "main.lua" },
+      context = "<context><file path=\"main.lua\" /></context>",
       diffs = { { file = "main.lua", patch = "+ line" } },
       content = "Final answer"
     })
     
     local text = get_buffer_text()
     assert.is_not_nil(text:match("### CONTEXT"), "### CONTEXT header missing")
-    assert.is_not_nil(text:match("#### ACTIVE_FILES"), "#### ACTIVE_FILES sub-header missing")
+    assert.is_not_nil(text:match("main%.lua"), "Context data missing from dump")
     assert.is_not_nil(text:match("#### DIFFS"), "#### DIFFS sub-header missing")
   end)
 
@@ -34,7 +34,7 @@ describe("rummy.nvim final structural integrity", function()
       id = "atomic-render-test",
       request_method = "ACT",
       request = "Run command",
-      active_files = { "test.lua" },
+      context = "<context><file path=\"test.lua\" /></context>",
       content = "Done."
     })
     
