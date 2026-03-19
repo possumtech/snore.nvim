@@ -9,6 +9,7 @@ describe("rummy visual protocol integration", function()
 
   before_each(function()
     rummy.setup()
+    client.is_initialized = true
     client.send = function(method, params)
       last_packet = { method = method, params = params }
     end
@@ -18,6 +19,7 @@ describe("rummy visual protocol integration", function()
 
   after_each(function()
     client.send = original_send
+    client.is_initialized = false
     vim.fn.system = original_system
     vim.ui.input = original_input
   end)
@@ -29,11 +31,13 @@ describe("rummy visual protocol integration", function()
       return '<selection file="test.lua" r1="1" c1="1" r2="1" c2="4">text</selection>'
     end
 
-    vim.cmd("RummyAsk Explain this")
+    -- Must pass range to trigger selection logic if not in visual mode
+    vim.cmd("1,1RummyAsk Explain this")
 
-    assert.is_not_nil(last_packet)
+    assert.is_not_nil(last_packet, "Should have sent a packet")
     assert.are.equals("ask", last_packet.method)
     assert.is_not_nil(last_packet.params.prompt:match("<selection.-text</selection>Explain this"))
+    assert.is_not_nil(last_packet.params.projectBufferFiles, "Should include projectBufferFiles")
   end)
 
   it("handles :AI! (Run) with annotation + selection as params", function()
@@ -41,11 +45,11 @@ describe("rummy visual protocol integration", function()
       return '<selection file="test.lua" r1="1" c1="1" r2="1" c2="4">\nselection_text\n</selection>'
     end
 
-    -- Run "echo" with selection as params
-    vim.cmd("RummyRun echo")
+    -- Run "echo" with range
+    vim.cmd("1,1RummyRun echo")
 
     -- Verify final packet sent to server after local execution
-    assert.is_not_nil(last_packet)
+    assert.is_not_nil(last_packet, "Should have sent a packet")
     assert.are.equals("run", last_packet.method)
     assert.is_not_nil(last_packet.params.prompt:match('<selection command="echo">'))
     assert.is_not_nil(last_packet.params.prompt:match("Output of echo selection_text"))
@@ -57,10 +61,10 @@ describe("rummy visual protocol integration", function()
       return '<selection file="test.lua" r1="1" c1="1" r2="1" c2="4">\nls\n</selection>'
     end
 
-    -- Run without args, should use selection (ls) as command
-    vim.cmd("RummyRun")
+    -- Run without args, with range
+    vim.cmd("1,1RummyRun")
 
-    assert.is_not_nil(last_packet)
+    assert.is_not_nil(last_packet, "Should have sent a packet")
     assert.are.equals("run", last_packet.method)
     assert.is_not_nil(last_packet.params.prompt:match('<selection command="ls">'))
     assert.is_not_nil(last_packet.params.prompt:match("Output of ls"))

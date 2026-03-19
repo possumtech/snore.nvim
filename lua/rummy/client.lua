@@ -5,10 +5,22 @@ local is_initialized = false
 local init_pending = false
 local pending_queue = {}
 local last_requests = {} 
-local project_context = {} 
+M.project_context = { files = {} } -- Store as map for fast lookup: path -> visibility
+local project_path = nil
 local model_display = "Rummy"
 
 M.get_model_display = function() return model_display end
+
+M.get_file_status = function(path)
+  local abs_path = vim.fn.fnamemodify(path, ":p")
+  return M.project_context.files[abs_path] or "mappable"
+end
+
+M.is_project_file = function(path)
+  if not project_path then return false end
+  local abs_path = vim.fn.fnamemodify(path, ":p")
+  return abs_path:sub(1, #project_path) == project_path
+end
 
 local function start_background_job()
   if background_job then return end
@@ -33,9 +45,23 @@ local function start_background_job()
             local method = tostring(req_meta.method):upper()
             
             if method == "INIT" then
-              project_context = result.context or {}
               if result.model_display then model_display = result.model_display end
+              if result.context and result.context.files then
+                for _, f in ipairs(result.context.files) do
+                  if f.path then
+                    local abs = vim.fn.fnamemodify(f.path, ":p")
+                    M.project_context.files[abs] = f.visibility or f.status or "mappable"
+                  end
+                end
+              end
             else
+              -- updateFiles RPC results should update our local context map
+              if method == "UPDATEFILES" and result.files then
+                for _, f in ipairs(result.files) do
+                  local abs = vim.fn.fnamemodify(f.path, ":p")
+                  M.project_context.files[abs] = f.visibility
+                end
+              end
               -- ask/act RPC results are now lightweight status objects.
               if result.status then
                 local turn_id = result.turn or result.sequence or payload.id
@@ -117,8 +143,13 @@ end
 M.init_project = function()
   if init_pending or is_initialized then return end
   init_pending = true
-  local path = vim.fn.getcwd()
-  M.send("init", { projectPath = path, projectName = vim.fn.fnamemodify(path, ":t"), clientId = "nvim-" .. vim.loop.os_gethostname() })
+  project_path = vim.fn.fnamemodify(vim.fn.getcwd(), ":p")
+  M.send("init", { 
+    projectPath = project_path, 
+    projectName = vim.fn.fnamemodify(project_path, ":t"), 
+    clientId = "nvim-" .. vim.loop.os_gethostname(),
+    projectBufferFiles = M.get_project_buffer_files()
+  })
 end
 
 M.stop = function()
@@ -152,15 +183,21 @@ M.send_async = function(method, params, is_notification)
   vim.schedule(function() M.send(method, params, is_notification) end)
 end
 
-M.get_active_files = function()
+M.get_project_buffer_files = function()
+  if not project_path then return {} end
   local files = {}
   local bufs = vim.api.nvim_list_bufs()
   for _, buf in ipairs(bufs) do
     if vim.api.nvim_buf_is_loaded(buf) then
       local name = vim.api.nvim_buf_get_name(buf)
       if name ~= "" and vim.loop.fs_stat(name) then
-        if not name:match("Rummy History$") then
-          table.insert(files, name)
+        if not name:match("Rummy History$") and M.is_project_file(name) then
+          -- Convert to relative path
+          local abs = vim.fn.fnamemodify(name, ":p")
+          local rel = abs:sub(#project_path + 1)
+          -- Remove leading slash if present
+          if rel:sub(1, 1) == "/" or rel:sub(1, 1) == "\\" then rel = rel:sub(2) end
+          table.insert(files, rel)
         end
       end
     end

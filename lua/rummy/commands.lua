@@ -27,14 +27,14 @@ M.setup = function()
   vim.api.nvim_create_user_command("RummyAsk", function(opts)
     require("rummy.client").send("ask", {
       prompt = wrap_with_selection(opts.args, opts),
-      activeFiles = require("rummy.client").get_active_files()
+      projectBufferFiles = require("rummy.client").get_project_buffer_files()
     })
   end, { nargs = "?", range = true })
 
   vim.api.nvim_create_user_command("RummyAct", function(opts)
     require("rummy.client").send("act", {
       prompt = wrap_with_selection(opts.args, opts),
-      activeFiles = require("rummy.client").get_active_files()
+      projectBufferFiles = require("rummy.client").get_project_buffer_files()
     })
   end, { nargs = "?", range = true })
 

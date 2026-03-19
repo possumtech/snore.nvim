@@ -5,6 +5,7 @@ M.setup = function(opts)
   -- Register commands (these should always be available)
   require("rummy.commands").setup()
   require("rummy.ui").setup()
+  require("rummy.events").setup()
 end
 
 M.apply_default_keymaps = function()
