@@ -6,6 +6,7 @@ local init_pending = false
 local pending_queue = {}
 local last_requests = {} 
 local project_context = {} 
+local run_sequences = {} -- run_id -> last_sequence
 
 local function start_background_job()
   if background_job then return end
@@ -25,40 +26,51 @@ local function start_background_job()
 
           local req_meta = last_requests[payload.id]
           local result = payload.result
-          local method = tostring(req_meta.method):upper()
           
-          if method == "INIT" then
-            project_context = result.context or {}
-            return 
-          end
+          if req_meta and result then
+            local method = tostring(req_meta.method):upper()
+            
+            if method == "INIT" then
+              project_context = result.context or {}
+            else
+              local model_info = result.model or {}
+              local model_name = type(model_info) == "table" and model_info.display or tostring(model_info)
+              
+              local run_id = result.runId or payload.id
+              -- For the final result, we use the CURRENT sequence number 
+              -- instead of incrementing, to OVERWRITE the last XML turn snapshot.
+              local seq = run_sequences[run_id] or 0
+              run_sequences[run_id] = seq
 
-          local model_info = result.model or {}
-          local model_name = type(model_info) == "table" and model_info.display or tostring(model_info)
-          
-          local turn = {
-            id = payload.id,
-            run_id = result.runId or payload.id,
-            run_title = result.runTitle or result.runId or payload.id,
-            request_method = tostring(req_meta.method):upper(),
-            request = req_meta.prompt,
-            headers = vim.json.encode({ 
-              model = result.model,
-              finishReason = result.finishReason,
-              usage = result.usage
-            }),
-            usage = vim.json.encode(result.usage),
-            model = model_name,
-            finish_reason = result.finishReason,
-            active_files = result.activeFiles or result.active_files,
-            diffs = result.diffs or result.patches,
-            commands = result.commands,
-            content = result.content,
-            reasoning_content = result.reasoning,
-            git_root = project_context.gitRoot or project_context.git_root,
-            head_hash = project_context.headHash or project_context.head_hash,
-            is_complete = true
-          }
-          vim.schedule(function() require("rummy.ui").render_turn(turn) end)
+              local turn = {
+                id = run_id .. "-" .. seq,
+                display_id = seq,
+                run_id = run_id,
+                run_title = result.runTitle or result.runId or run_id,
+                request_method = method,
+                request = req_meta.prompt,
+                headers = vim.json.encode({ 
+                  model = result.model,
+                  finishReason = result.finishReason,
+                  usage = result.usage
+                }),
+                usage = vim.json.encode(result.usage),
+                model = model_name,
+                finish_reason = result.finishReason,
+                system = result.systemPrompt or result.system,
+                active_files = result.activeFiles or result.active_files,
+                full_history = result.fullHistory or result.history,
+                diffs = result.diffs or result.patches,
+                commands = result.commands,
+                content = result.content,
+                reasoning_content = result.reasoning,
+                git_root = project_context.gitRoot or project_context.git_root,
+                head_hash = project_context.headHash or project_context.head_hash,
+                is_complete = true
+              }
+              vim.schedule(function() require("rummy.ui").render_turn(turn) end)
+            end
+          end
         elseif payload.method then
           vim.schedule(function()
             local method = payload.method
@@ -72,6 +84,8 @@ local function start_background_job()
               params.run_id = params.runId or params.run_id or ("run-" .. (params.id or "stream"))
               params.run_title = params.runTitle or params.run_title or params.run_id
               params.active_files = params.activeFiles or params.active_files
+              params.system = params.systemPrompt or params.system
+              params.full_history = params.fullHistory or params.history
               params.finish_reason = params.finishReason or params.finish_reason
               params.git_root = project_context.gitRoot or project_context.git_root
               params.head_hash = project_context.headHash or project_context.head_hash
@@ -80,6 +94,12 @@ local function start_background_job()
               require("rummy.ui").render_run(params)
             elseif method == "ui/render" then
               require("rummy.ui").render(params.text, params.append)
+            elseif method == "run/step/completed" then
+              if params.turnXml then
+                local seq = params.turnXml:match('sequence="([^"]+)"')
+                if seq then run_sequences[params.runId] = tonumber(seq) end
+                require("rummy.ui").render_xml_turn(params.runId, params.turnXml)
+              end
             elseif method == "ui/notify" then
               vim.notify("Rummy: " .. tostring(params.text), params.level)
             elseif method == "editor/diff" then
@@ -163,6 +183,10 @@ end
 
 M.send_async = function(method, params, is_notification)
   vim.schedule(function() M.send(method, params, is_notification) end)
+end
+
+M.get_discovery_metadata = function()
+  return discovery_metadata
 end
 
 return M

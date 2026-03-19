@@ -119,7 +119,7 @@ local function process_rx_buf()
     end
 
     if opcode == 0x1 or opcode == 0x2 then -- Text or Binary
-      log("Valid frame received, len: " .. #payload)
+      log("Valid frame received, len: " .. #payload .. " Payload: " .. payload)
       local ok, err = pcall(function()
         io.stdout:write(payload .. "\n")
         io.stdout:flush()

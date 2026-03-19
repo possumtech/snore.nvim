@@ -8,15 +8,9 @@ export XDG_STATE_HOME="/tmp/rummy-nvim-demo/state"
 export XDG_CACHE_HOME="/tmp/rummy-nvim-demo/cache"
 
 mkdir -p "$XDG_CONFIG_HOME/nvim"
-mkdir -p "$XDG_DATA_HOME/luarocks"
 
-# Ensure dependencies are installed via Luarocks in this isolated environment
-echo "--- Installing dependencies from rockspec ---"
-luarocks --tree "$XDG_DATA_HOME/luarocks" install rummy.nvim-0.1.0-1.rockspec --only-deps
-
-# Add the local luarocks tree to the package paths
-# We use the output of luarocks path to ensure correctness
-eval "$(luarocks --tree "$XDG_DATA_HOME/luarocks" path)"
+# We no longer need to manually install luarocks or dependencies here.
+# lazy.nvim v11+ will handle this automatically using hererocks and the local .rockspec.
 
 cat << 'EOF' > "$XDG_CONFIG_HOME/nvim/init.lua"
 local lazypath = vim.fn.stdpath("data") .. "/lazy/lazy.nvim"
@@ -33,20 +27,24 @@ end
 vim.opt.rtp:prepend(lazypath)
 
 require("lazy").setup({
-  {
-    "rummy",
-    dir = vim.fn.getcwd(),
-    dependencies = {
-      "nvim-lua/plenary.nvim",
+  spec = {
+    {
+      "rummy",
+      dir = vim.fn.getcwd(),
+      -- lazy.nvim v11+ automatically detects the .rockspec and installs dependencies.
+      config = function()
+        vim.opt.termguicolors = true
+        require("rummy").setup()
+        require("rummy").apply_default_keymaps()
+      end,
     },
-    config = function()
-      vim.opt.termguicolors = true
-      require("rummy").setup()
-      require("rummy").apply_default_keymaps()
-    end,
-  }
+    { "nvim-lua/plenary.nvim" },
+  },
+  rocks = {
+    hererocks = true, -- Enable automatic luarocks installation via hererocks
+  },
 })
 EOF
 
-echo "--- Launching Neovim ---"
+echo "--- Launching Neovim (lazy.nvim will bootstrap dependencies) ---"
 nvim
