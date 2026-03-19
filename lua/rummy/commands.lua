@@ -1,7 +1,17 @@
 local M = {}
 
-local function wrap_with_selection(prompt)
-  local selection = require("rummy.selection").get_selection()
+local function wrap_with_selection(prompt, opts)
+  local mode = vim.fn.mode()
+  local selection = nil
+  
+  if mode:match("[vV\22]") then
+    selection = require("rummy.selection").get_selection()
+  elseif opts.range > 0 then
+    local start_pos = {0, opts.line1, 1, 0}
+    local end_pos = {0, opts.line2, 1000, 0}
+    selection = require("rummy.selection").get_selection(start_pos, end_pos, "V")
+  end
+
   if selection then
     return selection .. (prompt or "")
   end
@@ -16,20 +26,30 @@ M.setup = function()
 
   vim.api.nvim_create_user_command("RummyAsk", function(opts)
     require("rummy.client").send("ask", {
-      prompt = wrap_with_selection(opts.args),
+      prompt = wrap_with_selection(opts.args, opts),
       activeFiles = require("rummy.client").get_active_files()
     })
   end, { nargs = "?", range = true })
 
   vim.api.nvim_create_user_command("RummyAct", function(opts)
     require("rummy.client").send("act", {
-      prompt = wrap_with_selection(opts.args),
+      prompt = wrap_with_selection(opts.args, opts),
       activeFiles = require("rummy.client").get_active_files()
     })
   end, { nargs = "?", range = true })
 
   vim.api.nvim_create_user_command("RummyRun", function(opts)
-    local selection = require("rummy.selection").get_selection()
+    local mode = vim.fn.mode()
+    local selection = nil
+    
+    if mode:match("[vV\22]") then
+      selection = require("rummy.selection").get_selection()
+    elseif opts.range > 0 then
+      local start_pos = {0, opts.line1, 1, 0}
+      local end_pos = {0, opts.line2, 1000, 0}
+      selection = require("rummy.selection").get_selection(start_pos, end_pos, "V")
+    end
+    
     local cmd = opts.args
     local params = ""
 
@@ -59,6 +79,47 @@ M.setup = function()
       if input then
         local packet = string.format('<selection command="%s">\n%s\n</selection>%s', cmd, output, input)
         require("rummy.client").send("run", { prompt = packet })
+      end
+    end)
+  end, { nargs = "?", range = true })
+
+  vim.api.nvim_create_user_command("RummyTest", function(opts)
+    local mode = vim.fn.mode()
+    local selection = nil
+    
+    if mode:match("[vV\22]") then
+      selection = require("rummy.selection").get_selection()
+    elseif opts.range > 0 then
+      local start_pos = {0, opts.line1, 1, 0}
+      local end_pos = {0, opts.line2, 1000, 0}
+      selection = require("rummy.selection").get_selection(start_pos, end_pos, "V")
+    end
+    
+    local cmd = opts.args
+    local params = ""
+
+    if selection then
+      local selected_text = selection:match("<selection.->\n(.-)\n</selection>")
+      if cmd ~= "" then
+        params = selected_text
+      else
+        cmd = selected_text
+      end
+    end
+
+    if cmd == "" then
+      vim.notify("Rummy: No test to run", vim.log.levels.ERROR)
+      return
+    end
+
+    local full_cmd = cmd .. (params ~= "" and (" " .. params) or "")
+    local output = vim.fn.system(full_cmd)
+    local model = require("rummy.client").get_model_display()
+
+    vim.ui.input({ prompt = "Send to " .. model .. "? [Message/ESC to cancel]: " }, function(input)
+      if input then
+        local packet = string.format('<selection command="%s">\n%s\n</selection>%s', cmd, output, input)
+        require("rummy.client").send("test", { prompt = packet })
       end
     end)
   end, { nargs = "?", range = true })

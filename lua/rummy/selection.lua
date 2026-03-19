@@ -1,14 +1,14 @@
 local M = {}
 
-function M.get_selection()
-  local mode = vim.fn.mode()
+function M.get_selection(start_pos, end_pos, forced_mode)
+  local mode = forced_mode or vim.fn.mode()
   -- If we're in command mode but came from visual, use marks
   if mode == "c" or mode == "n" then
-    mode = vim.fn.visualmode()
+    mode = forced_mode or vim.fn.visualmode()
   end
 
-  local start_pos = vim.fn.getpos("'<")
-  local end_pos = vim.fn.getpos("'>")
+  start_pos = start_pos or vim.fn.getpos("'<")
+  end_pos = end_pos or vim.fn.getpos("'>")
   
   -- If marks are not set (e.g. called from normal mode), return nil
   if start_pos[2] == 0 or end_pos[2] == 0 then return nil end
