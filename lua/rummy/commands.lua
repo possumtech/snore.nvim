@@ -1,5 +1,13 @@
 local M = {}
 
+local function wrap_with_selection(prompt)
+  local selection = require("rummy.selection").get_selection()
+  if selection then
+    return selection .. (prompt or "")
+  end
+  return prompt
+end
+
 M.setup = function()
   -- Register core commands according to v0.2.0 Protocol
   vim.api.nvim_create_user_command("RummyInit", function()
@@ -8,17 +16,52 @@ M.setup = function()
 
   vim.api.nvim_create_user_command("RummyAsk", function(opts)
     require("rummy.client").send("ask", {
-      prompt = opts.args,
+      prompt = wrap_with_selection(opts.args),
       activeFiles = require("rummy.client").get_active_files()
     })
-  end, { nargs = "?" })
+  end, { nargs = "?", range = true })
 
   vim.api.nvim_create_user_command("RummyAct", function(opts)
     require("rummy.client").send("act", {
-      prompt = opts.args,
+      prompt = wrap_with_selection(opts.args),
       activeFiles = require("rummy.client").get_active_files()
     })
-  end, { nargs = "?" })
+  end, { nargs = "?", range = true })
+
+  vim.api.nvim_create_user_command("RummyRun", function(opts)
+    local selection = require("rummy.selection").get_selection()
+    local cmd = opts.args
+    local params = ""
+
+    -- Visual Selection Protocol for Run mode
+    if selection then
+      -- Extract raw text from the selection XML for local execution
+      local selected_text = selection:match("<selection.->\n(.-)\n</selection>")
+      if cmd ~= "" then
+        -- Command = annotation, Parameters = selection
+        params = selected_text
+      else
+        -- Command = selection
+        cmd = selected_text
+      end
+    end
+
+    if cmd == "" then
+      vim.notify("Rummy: No command to run", vim.log.levels.ERROR)
+      return
+    end
+
+    local full_cmd = cmd .. (params ~= "" and (" " .. params) or "")
+    local output = vim.fn.system(full_cmd)
+    local model = require("rummy.client").get_model_display()
+
+    vim.ui.input({ prompt = "Send to " .. model .. "? [Message/ESC to cancel]: " }, function(input)
+      if input then
+        local packet = string.format('<selection command="%s">\n%s\n</selection>%s', cmd, output, input)
+        require("rummy.client").send("run", { prompt = packet })
+      end
+    end)
+  end, { nargs = "?", range = true })
 
   vim.api.nvim_create_user_command("RummyPing", function()
     require("rummy.client").send("ping", {})
@@ -70,11 +113,11 @@ M.setup = function()
     local rest = args:sub(2):gsub("^%s+", "")
 
     if first_char == "?" then
-      vim.cmd("RummyAsk " .. rest)
+      vim.cmd(opts.line1 .. "," .. opts.line2 .. "RummyAsk " .. rest)
     elseif first_char == ":" then
-      vim.cmd("RummyAct " .. rest)
+      vim.cmd(opts.line1 .. "," .. opts.line2 .. "RummyAct " .. rest)
     elseif first_char == "!" then
-      require("rummy.ui").run(rest)
+      vim.cmd(opts.line1 .. "," .. opts.line2 .. "RummyRun " .. rest)
     elseif first_char == "/" then
       local sub, sub_args = args:match("^/([^%s]+)%s*(.*)$")
       if sub then
@@ -95,9 +138,9 @@ M.setup = function()
       end
     else
       -- If no special char, default to Ask
-      vim.cmd("RummyAsk " .. args)
+      vim.cmd(opts.line1 .. "," .. opts.line2 .. "RummyAsk " .. args)
     end
-  end, { nargs = "*" })
+  end, { nargs = "*", range = true })
 
   -- Setup abbreviations so :AI? works like a command
   vim.cmd([[

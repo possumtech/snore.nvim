@@ -216,7 +216,8 @@ M.render_turn = function(turn)
 
   -- 5. Atomic Folding & Focus
   if win_id and vim.api.nvim_win_is_valid(win_id) then
-    local title = string.format(" %s: Turn %s ", tostring(turn.model or "Rummy"), tostring(turn.display_id or turn.id))
+    local display = client.get_model_display()
+    local title = string.format(" %s: Turn %s ", tostring(display), tostring(turn.display_id or turn.id))
     vim.api.nvim_win_set_config(win_id, { title = title, title_pos = "center" })
     
     vim.api.nvim_win_call(win_id, function()

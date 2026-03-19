@@ -53,3 +53,26 @@ I need a standard best practices neovim plugin with the following functionality:
 *   **`:AI: [prompt]`**: Calls `:RummyAct [prompt]`.
 *   **`:AI! [cmd]`**: Calls `:RummyRun [cmd]`.
 *   **`:AI/[sub] [args]`**: Calls the corresponding `:Rummy[Sub]` command.
+
+## Visual Selection Protocol
+
+### 1. Multi-Mode Selection Capture
+Supports all Neovim visual modes:
+*   **Character (`v`)**: Precise start/end coordinates.
+*   **Line (`V`)**: Automatic column 1 to line-length range.
+*   **Block (`<C-V>`)**: Rectangular multiline capture.
+
+### 2. Selection Envelope (Ask/Act)
+When a selection is active, the prompt is wrapped in a `<selection>` tag:
+` <selection file="[abs_path]" first_row="[r1]" first_col="[c1]" final_row="[r2]" final_col="[c2]">[TEXT]</selection>[ANNOTATION]`
+
+### 3. Intelligent Run Mode (`AI!`)
+*   **Command Logic**: 
+    *   If `[annotation]` provided: `Command = [annotation]`, `Parameters = [selection]`.
+    *   If no `[annotation]`: `Command = [selection]`.
+*   **Execution Flow**:
+    1.  Execute resolved command locally.
+    2.  Capture stdout/stderr.
+    3.  Prompt: `Send to [displayAlias]? (Enter message or ESC to cancel)`.
+*   **Outgoing Packet**:
+    `<selection command="[resolved_cmd]">[OUTPUT]</selection>[MESSAGE]`

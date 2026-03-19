@@ -6,6 +6,9 @@ local init_pending = false
 local pending_queue = {}
 local last_requests = {} 
 local project_context = {} 
+local model_display = "Rummy"
+
+M.get_model_display = function() return model_display end
 
 local function start_background_job()
   if background_job then return end
@@ -31,11 +34,12 @@ local function start_background_job()
             
             if method == "INIT" then
               project_context = result.context or {}
+              if result.model_display then model_display = result.model_display end
             else
               -- ask/act RPC results are now lightweight status objects.
               if result.status then
                 local turn_id = result.turn or result.sequence or payload.id
-                local log_msg = string.format("Rummy: %s (Turn %s)", result.status, tostring(turn_id))
+                local log_msg = string.format("%s: %s (Turn %s)", model_display, result.status, tostring(turn_id))
                 if result.status == "error" then
                   vim.schedule(function() vim.notify(log_msg, vim.log.levels.ERROR) end)
                 end
@@ -52,18 +56,19 @@ local function start_background_job()
                 require("rummy.ui").render_json_turn(params.runId, params.turn)
               end
             elseif method == "run/step/user_prompt" then
-              vim.ui.input({ prompt = "Rummy prompt: ", default = params.default or "" }, function(input)
+              vim.ui.input({ prompt = model_display .. " prompt: ", default = params.default or "" }, function(input)
                 M.send("run/step/response", { runId = params.runId, response = input or "" })
               end)
             elseif method == "run/progress" then
               -- Update status bar or temporary UI
+              if params.model_display then model_display = params.model_display end
               vim.schedule(function()
-                vim.api.nvim_echo({{ "Rummy: " .. tostring(params.status or "Thinking..."), "None" }}, false, {})
+                vim.api.nvim_echo({{ model_display .. ": " .. tostring(params.status or "Thinking..."), "None" }}, false, {})
               end)
             elseif method == "ui/render" then
               require("rummy.ui").render(params.text, params.append)
             elseif method == "ui/notify" then
-              vim.notify("Rummy: " .. tostring(params.text), params.level)
+              vim.notify(model_display .. ": " .. tostring(params.text), params.level)
             elseif method == "editor/diff" then
               require("rummy.ui").render_diff(params)
             end
@@ -76,7 +81,7 @@ local function start_background_job()
               is_initialized = false
               pending_queue = {}
             end
-            vim.notify("Rummy Error: " .. tostring(payload.error.message), vim.log.levels.ERROR)
+            vim.notify(model_display .. " Error: " .. tostring(payload.error.message), vim.log.levels.ERROR)
           end)
         end
       end
