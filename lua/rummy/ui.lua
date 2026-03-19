@@ -70,20 +70,20 @@ local function format_json(val)
 end
 M.render_json_turn = function(run_id, data)
   if is_empty(data) then return end
-  local role = type(data.role) == "table" and data.role or {}
-  local assistant = type(role.assistant) == "table" and role.assistant or {}
+  local assistant = type(data.assistant) == "table" and data.assistant or {}
 
   local turn = {
     id = run_id .. "-" .. tostring(data.sequence or data.turn or os.time()),
     display_id = data.sequence or data.turn,
     run_id = run_id,
-    system = role.system,
-    request = role.user,
+    system = data.system,
+    request = data.user,
     content = assistant.content, -- Raw truth for diagnosis
     reasoning_content = assistant.reasoning,
+    -- Strictly use server-provided JSON fields. No fallbacks.
     response = data.response or assistant.response, 
     short = data.short or assistant.short,
-    active_files = (type(data.context) == "table" and type(data.context.files) == "table") and data.context.files or {},
+    context = data.context, -- Pass raw context object for XML rendering
     is_complete = true
   }
   M.render_turn(turn)
@@ -146,23 +146,44 @@ M.render_turn = function(turn)
   for _, s in ipairs(sections) do
     local block_content = {}
     if s.is_context then
-      if turn.active_files and type(turn.active_files) == "table" and #turn.active_files > 0 then
-        table.insert(block_content, "#### ACTIVE_FILES")
-        for _, f in ipairs(turn.active_files) do
-          if type(f) == "table" and not is_empty(f.path) and not is_empty(f.content) then
-            table.insert(block_content, "- " .. tostring(f.path))
-            table.insert(block_content, "```" .. (tostring(f.path):match("%.([^.]+)$") or "text"))
-            for _, fl in ipairs(vim.split(tostring(f.content), "\n")) do table.insert(block_content, fl) end
-            table.insert(block_content, "```")
-          else
-            local p = type(f) == "table" and f.path or f
-            if not is_empty(p) then
-              table.insert(block_content, "- " .. tostring(p))
+      if type(turn.context) == "table" then
+        table.insert(block_content, "<context>")
+        
+        if not is_empty(turn.context.persona) then
+          table.insert(block_content, string.format("  <persona>%s</persona>", tostring(turn.context.persona)))
+        end
+
+        if type(turn.context.skills) == "table" and #turn.context.skills > 0 then
+          table.insert(block_content, "  <skills>")
+          for _, sname in ipairs(turn.context.skills) do
+            table.insert(block_content, string.format("    <skill name=\"%s\" />", tostring(sname)))
+          end
+          table.insert(block_content, "  </skills>")
+        end
+
+        if type(turn.context.files) == "table" and #turn.context.files > 0 then
+          table.insert(block_content, "  <files>")
+          for _, f in ipairs(turn.context.files) do
+            local attrs = ""
+            if not is_empty(f.path) then attrs = attrs .. string.format(' path="%s"', tostring(f.path)) end
+            if not is_empty(f.status) then attrs = attrs .. string.format(' status="%s"', tostring(f.status)) end
+            
+            if is_empty(f.content) then
+              table.insert(block_content, string.format("    <file%s />", attrs))
+            else
+              table.insert(block_content, string.format("    <file%s>", attrs))
+              for _, fl in ipairs(vim.split(tostring(f.content), "\n")) do
+                table.insert(block_content, "      " .. fl)
+              end
+              table.insert(block_content, "    </file>")
             end
           end
+          table.insert(block_content, "  </files>")
         end
-        table.insert(block_content, "")
+        
+        table.insert(block_content, "</context>")
       end
+
       if turn.diffs and type(turn.diffs) == "table" and #turn.diffs > 0 then
         table.insert(block_content, "#### DIFFS")
         for _, d in ipairs(turn.diffs) do
