@@ -69,23 +69,10 @@ local function format_json(val)
   return val
 end
 
-local function unescape(s)
-  if not s then return nil end
-  return s:gsub("&lt;", "<"):gsub("&gt;", ">"):gsub("&amp;", "&"):gsub("&quot;", '"'):gsub("&apos;", "'")
-end
-
 local function extract_tag(xml, tag)
   if not xml then return nil end
-  -- Match both literal and entity-encoded tags
   local pattern = "<" .. tag .. "[^>]*>(.-)</" .. tag .. ">"
   local res = xml:match(pattern)
-  
-  if not res then
-    -- Try encoded version: &lt;tag&gt;...&lt;/tag&gt;
-    pattern = "&lt;" .. tag .. "[^&gt;]*&gt;(.-)&lt;/" .. tag .. "&gt;"
-    res = xml:match(pattern)
-  end
-
   if not res then
     pattern = "<" .. tag .. "[^>]*/>" -- empty tag
     if xml:match(pattern) then return "" end
@@ -97,39 +84,33 @@ end
 local function extract_user_tag(xml)
   local user_content = extract_tag(xml, "user")
   if not user_content then return nil end
-  
-  -- Look for the full <ask ...> or <act ...> tag (literal or encoded)
-  local tag = user_content:match("<ask[^>]*>.-</ask>") or user_content:match("<act[^>]*>.-</act>")
-  if not tag then
-    tag = user_content:match("&lt;ask[^&gt;]*&gt;.-&lt;/ask&gt;") or user_content:match("&lt;act[^&gt;]*&gt;.-&lt;/act&gt;")
-  end
-  return tag or user_content
+  return user_content:match("<ask[^>]*>.-</ask>") or user_content:match("<act[^>]*>.-</act>") or user_content
 end
 
 M.render_xml_turn = function(run_id, xml)
-  local sequence = xml:match('sequence="([^"]+)"') or os.time()
+  local seq_str = xml:match('sequence="([^"]+)"')
+  local s_seq = tonumber(seq_str) or 0
+  
+  local assistant_xml = extract_tag(xml, "assistant") or ""
+  local content_tag = extract_tag(assistant_xml, "content")
+  local raw_payload = content_tag or assistant_xml
+
   local turn = {
-    id = run_id .. "-" .. sequence,
-    display_id = sequence, -- Store for clean display
+    id = run_id .. "-" .. s_seq,
+    display_id = s_seq, 
     run_id = run_id,
-    system = unescape(extract_tag(xml, "system")),
-    request = unescape(extract_user_tag(xml)),
-    content = unescape(extract_tag(xml, "assistant")), -- Full raw content
+    system = extract_tag(xml, "system"),
+    request = extract_user_tag(xml),
+    content = raw_payload,
     is_complete = true
   }
 
-  -- Extract granular assistant tags if they exist (they might be inside the assistant tag)
-  local assistant = extract_tag(xml, "assistant") or ""
-  turn.tasks = unescape(extract_tag(assistant, "tasks"))
-  turn.known = unescape(extract_tag(assistant, "known"))
-  turn.unknown = unescape(extract_tag(assistant, "unknown"))
-  turn.analysis = unescape(extract_tag(assistant, "analysis"))
-  turn.summary = unescape(extract_tag(assistant, "summary"))
-
-  -- If summary exists, use it as the primary content
-  if not is_empty(turn.summary) then
-    turn.content = turn.summary
-  end
+  -- Extract granular tags (raw truth)
+  turn.tasks = extract_tag(raw_payload, "tasks")
+  turn.known = extract_tag(raw_payload, "known")
+  turn.unknown = extract_tag(raw_payload, "unknown")
+  turn.analysis = extract_tag(raw_payload, "analysis")
+  turn.summary = extract_tag(raw_payload, "summary")
 
   -- Extract file context
   local context_xml = extract_tag(xml, "context") or ""
@@ -139,7 +120,7 @@ M.render_xml_turn = function(run_id, xml)
     local path = file_xml:match('path="([^"]+)"')
     local content = file_xml:match(">(.*)")
     if path then
-      table.insert(turn.active_files, { path = path, content = unescape(content) })
+      table.insert(turn.active_files, { path = path, content = content })
     end
   end
 
@@ -192,9 +173,9 @@ M.render_turn = function(turn)
     { t = "KNOWN", c = turn.known, g = "RummyBlock_HEADERS", wrap = false, open = false },
     { t = "UNKNOWN", c = turn.unknown, g = "RummyBlock_HEADERS", wrap = false, open = false },
     { t = "REASONING_CONTENT", c = turn.reasoning_content, g = "RummyBlock_REASONING", wrap = false, open = false },
+    { t = "CONTENT", c = turn.content, g = "RummyBlock_CONTENT", wrap = false, open = true },
     { t = "ANALYSIS", c = turn.analysis, g = "RummyBlock_REASONING", wrap = false, open = false },
     { t = "SUMMARY", c = turn.summary, g = "RummyBlock_CONTENT", wrap = false, open = true },
-    { t = "CONTENT", c = turn.content, g = "RummyBlock_CONTENT", wrap = false, open = is_empty(turn.summary) },
     { t = "COMMANDS", c = turn.commands, g = "RummyBlock_COMMANDS", wrap = true, open = false },
     { t = "USAGE", c = turn.usage, g = "RummyBlock_USAGE", wrap = true, open = false },
   }

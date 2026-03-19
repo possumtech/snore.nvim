@@ -6,7 +6,6 @@ local init_pending = false
 local pending_queue = {}
 local last_requests = {} 
 local project_context = {} 
-local run_sequences = {} -- run_id -> last_sequence
 
 local function start_background_job()
   if background_job then return end
@@ -33,42 +32,17 @@ local function start_background_job()
             if method == "INIT" then
               project_context = result.context or {}
             else
-              local model_info = result.model or {}
-              local model_name = type(model_info) == "table" and model_info.display or tostring(model_info)
-              
-              local run_id = result.runId or payload.id
-              -- For the final result, we use the CURRENT sequence number 
-              -- instead of incrementing, to OVERWRITE the last XML turn snapshot.
-              local seq = run_sequences[run_id] or 0
-              run_sequences[run_id] = seq
-
-              local turn = {
-                id = run_id .. "-" .. seq,
-                display_id = seq,
-                run_id = run_id,
-                run_title = result.runTitle or result.runId or run_id,
-                request_method = method,
-                request = req_meta.prompt,
-                headers = vim.json.encode({ 
-                  model = result.model,
-                  finishReason = result.finishReason,
-                  usage = result.usage
-                }),
-                usage = vim.json.encode(result.usage),
-                model = model_name,
-                finish_reason = result.finishReason,
-                system = result.systemPrompt or result.system,
-                active_files = result.activeFiles or result.active_files,
-                full_history = result.fullHistory or result.history,
-                diffs = result.diffs or result.patches,
-                commands = result.commands,
-                content = result.content,
-                reasoning_content = result.reasoning,
-                git_root = project_context.gitRoot or project_context.git_root,
-                head_hash = project_context.headHash or project_context.head_hash,
-                is_complete = true
-              }
-              vim.schedule(function() require("rummy.ui").render_turn(turn) end)
+              -- ask/act RPC results are now lightweight status objects.
+              -- Turn content is delivered via run/step/completed notifications.
+              if result.status then
+                local log_msg = string.format("Rummy: %s (Turn %s)", result.status, tostring(result.turn or "?"))
+                vim.schedule(function() 
+                  -- Only notify if there's an interesting status or error
+                  if result.status == "error" then
+                    vim.notify(log_msg, vim.log.levels.ERROR)
+                  end
+                end)
+              end
             end
           end
         elseif payload.method then
@@ -96,8 +70,6 @@ local function start_background_job()
               require("rummy.ui").render(params.text, params.append)
             elseif method == "run/step/completed" then
               if params.turnXml then
-                local seq = params.turnXml:match('sequence="([^"]+)"')
-                if seq then run_sequences[params.runId] = tonumber(seq) end
                 require("rummy.ui").render_xml_turn(params.runId, params.turnXml)
               end
             elseif method == "ui/notify" then
