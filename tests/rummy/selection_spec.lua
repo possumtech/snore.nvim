@@ -1,10 +1,14 @@
 local selection = require("rummy.selection")
+local client = require("rummy.client")
 
 describe("rummy.selection", function()
   local bufnr
 
   before_each(function()
+    client.init_project()
     bufnr = vim.api.nvim_create_buf(false, true)
+    -- Use a path known to be in the project for testing
+    vim.api.nvim_buf_set_name(bufnr, vim.fn.getcwd() .. "/test_file.lua")
     vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, {
       "line one",
       "line two",
@@ -18,16 +22,13 @@ describe("rummy.selection", function()
   end)
 
   it("captures characterwise selection (v)", function()
-    -- Select "ne on" from "line one"
-    vim.api.nvim_win_set_cursor(0, {1, 2})
-    vim.cmd("normal! vll") -- select 'ne '
-    -- In headless tests, we often need to manually set marks to simulate visual mode
+    -- Select "ne o" from "line one"
     vim.fn.setpos("'<", {0, 1, 3, 0})
     vim.fn.setpos("'>", {0, 1, 6, 0})
-    vim.fn.mode = function() return "v" end
-
-    local result = selection.get_selection()
+    
+    local result = selection.get_selection(nil, nil, "v")
     assert.is_not_nil(result)
+    assert.are.equals("test_file.lua", result:match('file="([^"]+)"'))
     assert.is_not_nil(result:match('first_row="1"'))
     assert.is_not_nil(result:match('first_col="3"'))
     assert.is_not_nil(result:match('final_col="6"'))
@@ -35,14 +36,12 @@ describe("rummy.selection", function()
   end)
 
   it("captures linewise selection (V)", function()
-    vim.api.nvim_win_set_cursor(0, {1, 0})
-    vim.cmd("normal! V")
     vim.fn.setpos("'<", {0, 1, 1, 0})
     vim.fn.setpos("'>", {0, 1, 8, 0})
-    vim.fn.mode = function() return "V" end
 
-    local result = selection.get_selection()
+    local result = selection.get_selection(nil, nil, "V")
     assert.is_not_nil(result)
+    assert.are.equals("test_file.lua", result:match('file="([^"]+)"'))
     assert.is_not_nil(result:match("line one"))
   end)
 
@@ -50,10 +49,10 @@ describe("rummy.selection", function()
     -- Select "ne" and "ne" from lines 1 and 2
     vim.fn.setpos("'<", {0, 1, 3, 0})
     vim.fn.setpos("'>", {0, 2, 4, 0})
-    vim.fn.mode = function() return "\22" end
 
-    local result = selection.get_selection()
+    local result = selection.get_selection(nil, nil, "\22")
     assert.is_not_nil(result)
+    assert.are.equals("test_file.lua", result:match('file="([^"]+)"'))
     -- Block selection should concatenate the parts
     assert.is_not_nil(result:match("ne\nne"))
   end)

@@ -172,13 +172,18 @@ M.setup = function()
 
     local first_char = args:sub(1, 1)
     local rest = args:sub(2):gsub("^%s+", "")
+    
+    local range_prefix = ""
+    if opts.range > 0 then
+      range_prefix = opts.line1 .. "," .. opts.line2
+    end
 
     if first_char == "?" then
-      vim.cmd(opts.line1 .. "," .. opts.line2 .. "RummyAsk " .. rest)
+      vim.cmd(range_prefix .. "RummyAsk " .. rest)
     elseif first_char == ":" then
-      vim.cmd(opts.line1 .. "," .. opts.line2 .. "RummyAct " .. rest)
+      vim.cmd(range_prefix .. "RummyAct " .. rest)
     elseif first_char == "!" then
-      vim.cmd(opts.line1 .. "," .. opts.line2 .. "RummyRun " .. rest)
+      vim.cmd(range_prefix .. "RummyRun " .. rest)
     elseif first_char == "/" then
       local sub, sub_args = args:match("^/([^%s]+)%s*(.*)$")
       if sub then
@@ -190,16 +195,17 @@ M.setup = function()
           active = "RummyActive",
           readOnly = "RummyReadOnly",
           ignore = "RummyIgnore",
+          test = "RummyTest",
         }
         local cmd_name = mapping[sub] or ("Rummy" .. sub:sub(1, 1):upper() .. sub:sub(2))
-        local ok, err = pcall(vim.cmd, cmd_name .. " " .. sub_args)
+        local ok, err = pcall(vim.cmd, range_prefix .. cmd_name .. " " .. sub_args)
         if not ok then
           vim.notify("Rummy: Unknown or failed command /" .. sub .. ": " .. tostring(err), vim.log.levels.ERROR)
         end
       end
     else
       -- If no special char, default to Ask
-      vim.cmd(opts.line1 .. "," .. opts.line2 .. "RummyAsk " .. args)
+      vim.cmd(range_prefix .. "RummyAsk " .. args)
     end
   end, { nargs = "*", range = true })
 

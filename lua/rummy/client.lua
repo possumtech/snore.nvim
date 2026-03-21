@@ -22,6 +22,15 @@ M.is_project_file = function(path)
   return abs_path:sub(1, #project_path) == project_path
 end
 
+M.get_relative_path = function(path)
+  if not project_path then return path end
+  local abs = vim.fn.fnamemodify(path, ":p")
+  if abs:sub(1, #project_path) ~= project_path then return path end
+  local rel = abs:sub(#project_path + 1)
+  if rel:sub(1, 1) == "/" or rel:sub(1, 1) == "\\" then rel = rel:sub(2) end
+  return rel
+end
+
 local function start_background_job()
   if background_job then return end
   local script_path = vim.fn.fnamemodify(debug.getinfo(1).source:sub(2), ":h") .. "/background_client.lua"
@@ -192,12 +201,7 @@ M.get_project_buffer_files = function()
       local name = vim.api.nvim_buf_get_name(buf)
       if name ~= "" and vim.loop.fs_stat(name) then
         if not name:match("Rummy History$") and M.is_project_file(name) then
-          -- Convert to relative path
-          local abs = vim.fn.fnamemodify(name, ":p")
-          local rel = abs:sub(#project_path + 1)
-          -- Remove leading slash if present
-          if rel:sub(1, 1) == "/" or rel:sub(1, 1) == "\\" then rel = rel:sub(2) end
-          table.insert(files, rel)
+          table.insert(files, M.get_relative_path(name))
         end
       end
     end

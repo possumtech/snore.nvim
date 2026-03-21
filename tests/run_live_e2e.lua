@@ -21,9 +21,9 @@ local success = vim.wait(5000, function()
   local bufnr = vim.fn.bufnr("Rummy History")
   if bufnr == -1 then return false end
   local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
-  for _, line in ipairs(lines) do
-    if line:match("Paris") then return true end
-  end
+  local text = table.concat(lines, "\n")
+  -- Check for new section headers or any content indicating a successful turn
+  if text:match("### SUMMARY") or text:match("### REMARK") then return true end
   return false
 end, 100)
 

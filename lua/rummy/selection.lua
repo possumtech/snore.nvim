@@ -50,10 +50,15 @@ function M.get_selection(start_pos, end_pos, forced_mode)
     selected_text = table.concat(block_lines, "\n")
   end
 
-  local file = vim.api.nvim_buf_get_name(0)
+  if selected_text == "" then return nil end
+
+  local client = require("rummy.client")
+  local abs_path = vim.api.nvim_buf_get_name(0)
+  local rel_path = client.get_relative_path(abs_path)
+
   return string.format(
     '<selection file="%s" first_row="%d" first_col="%d" final_row="%d" final_col="%d">\n%s\n</selection>',
-    file, r1, c1, r2, c2, selected_text
+    rel_path, r1, c1, r2, c2, selected_text
   )
 end
 

@@ -74,8 +74,8 @@ M.render_json_turn = function(run_id, data)
     request_method = data.method,
     content = assistant.content,
     reasoning_content = assistant.reasoning,
-    response = data.response or assistant.response,
-    short = data.short or assistant.short,
+    remark = data.remark or assistant.remark,
+    summary = data.summary or assistant.summary,
     usage = data.usage or assistant.usage,
     context = data.context,
     is_complete = true
@@ -131,8 +131,8 @@ M.render_turn = function(turn)
     { t = tostring(turn.request_method or "ASK"):upper(), c = turn.request, g = "RummyBlock_REQUEST", wrap = false, open = true },
     { t = "REASONING", c = turn.reasoning_content, g = "RummyBlock_REASONING", wrap = false, open = false },
     { t = "CONTENT", c = turn.content, g = "RummyBlock_CONTENT", wrap = false, open = false },
-    { t = "RESPONSE", c = turn.response, g = "RummyBlock_REASONING", wrap = false, open = true },
-    { t = "SHORT", c = turn.short, g = "RummyBlock_CONTENT", wrap = false, open = true },
+    { t = "REMARK", c = turn.remark, g = "RummyBlock_REASONING", wrap = false, open = true },
+    { t = "SUMMARY", c = turn.summary, g = "RummyBlock_CONTENT", wrap = false, open = true },
     { t = "COMMANDS", c = turn.commands, g = "RummyBlock_COMMANDS", wrap = true, open = false },
     { t = "USAGE", c = turn.usage, g = "RummyBlock_USAGE", wrap = true, open = false },
   }

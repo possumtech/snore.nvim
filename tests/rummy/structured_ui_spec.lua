@@ -56,8 +56,8 @@ describe("rummy.nvim structured turn rendering", function()
       user = "Role user prompt",
       assistant = {
         content = "Raw assistant content",
-        response = "Granular response",
-        short = "Concise short"
+        remark = "Granular remark",
+        summary = "Concise summary"
       }
     }
 
@@ -70,9 +70,9 @@ describe("rummy.nvim structured turn rendering", function()
     assert.is_not_nil(text:match("### ASK"), "Ask section missing")
     assert.is_not_nil(text:match("Role user prompt"), "Ask content missing")
     assert.is_not_nil(text:match("### CONTENT"), "Content section missing")
-    assert.is_not_nil(text:match("### RESPONSE"), "Response section missing")
-    assert.is_not_nil(text:match("Granular response"), "Response content missing")
-    assert.is_not_nil(text:match("### SHORT"), "Short section missing")
-    assert.is_not_nil(text:match("Concise short"), "Short content missing")
+    assert.is_not_nil(text:match("### REMARK"), "Remark section missing")
+    assert.is_not_nil(text:match("Granular remark"), "Remark content missing")
+    assert.is_not_nil(text:match("### SUMMARY"), "Summary section missing")
+    assert.is_not_nil(text:match("Concise summary"), "Summary content missing")
   end)
 end)

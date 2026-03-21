@@ -29,7 +29,8 @@ local success = vim.wait(5000, function()
   local text = table.concat(lines, "\n")
   
   -- Verify the <selection> tag and the correct text exist in the history
-  return text:match("<selection.-Visual Selection.-</selection>")
+  -- It should use a relative path, not the absolute one shown in the error report
+  return text:match('<selection file=".-" first_row="1".-Visual Selection.-</selection>')
 end, 100)
 
 if not success then
