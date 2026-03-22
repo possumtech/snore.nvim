@@ -22,8 +22,8 @@ local success = vim.wait(5000, function()
   if bufnr == -1 then return false end
   local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
   local text = table.concat(lines, "\n")
-  -- Check for new section headers or any content indicating a successful turn
-  if text:match("### SUMMARY") or text:match("### REMARK") then return true end
+  -- Check for new section headers OR the presence of model-specific tags
+  if text:match("### SUMMARY") or text:match("### REMARK") or text:match("<known>") then return true end
   return false
 end, 100)
 

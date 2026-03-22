@@ -27,7 +27,7 @@ local success = vim.wait(5000, function()
   if hist_buf == -1 then return false end
   local text = table.concat(vim.api.nvim_buf_get_lines(hist_buf, 0, -1, false), "\n")
   
-  -- Verify the packet structure in the RUN section of the history
+  -- Verify the packet structure in the ACT section of the history
   -- It should contain the <selection command="..."> tag with the output and the message
   return text:match('<selection command="echo.-">.-hello world.-</selection>Verified output')
 end, 100)

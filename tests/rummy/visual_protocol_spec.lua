@@ -50,7 +50,7 @@ describe("rummy visual protocol integration", function()
 
     -- Verify final packet sent to server after local execution
     assert.is_not_nil(last_packet, "Should have sent a packet")
-    assert.are.equals("run", last_packet.method)
+    assert.are.equals("act", last_packet.method)
     assert.is_not_nil(last_packet.params.prompt:match('<selection command="echo">'))
     assert.is_not_nil(last_packet.params.prompt:match("Output of echo selection_text"))
     assert.is_not_nil(last_packet.params.prompt:match("Test Message"))
@@ -65,7 +65,7 @@ describe("rummy visual protocol integration", function()
     vim.cmd("1,1RummyRun")
 
     assert.is_not_nil(last_packet, "Should have sent a packet")
-    assert.are.equals("run", last_packet.method)
+    assert.are.equals("act", last_packet.method)
     assert.is_not_nil(last_packet.params.prompt:match('<selection command="ls">'))
     assert.is_not_nil(last_packet.params.prompt:match("Output of ls"))
   end)

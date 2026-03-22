@@ -25,17 +25,19 @@ I need a standard best practices neovim plugin with the following functionality:
 | - [ ] | **Session** | | | | |
 | - [ ] | Clear Session | `:RummyClear` | `:AI/clear` | `<leader>aX` | Reset session history and clear all turns. |
 | - [ ] | Stop Generation | `:RummyStop` | `:AI/stop` | `<leader>ax` | Interrupt current LLM stream or reset idle state. |
-| - [ ] | Switch Model | `:RummyModel [alias]`| `:AI/model` | - | Choose from configured model aliases. |
-| - [ ] | Select Agent | `:RummyAgent` | `:AI/agent` | `<leader>ag` | Choose from available agent personas. |
-| - [ ] | **Diff Management** | | | | |
-| - [ ] | Accept Change | `:RummyAccept` | `:AI/accept` | `<leader>aD` | Apply the current surgical edit and save file. |
-| - [ ] | Reject Change | `:RummyReject` | `:AI/reject` | `<leader>ad` | Discard the current pending edit. |
-| - [ ] | Next Diff | `:RummyNext` | `:AI/next` | `<leader>an` | Jump to the next pending surgical edit. |
-| - [ ] | Prev Diff | `:RummyPrev` | `:AI/prev` | `<leader>ap` | Jump to the previous pending surgical edit. |
-| - [ ] | **Context & Discovery** | | | | |
-| - [ ] | Active Context | `:RummyActive [file]`| `:AI/active` | - | Add current buffer or pattern to active context. |
-| - [ ] | ReadOnly Context | `:RummyReadOnly [file]` | `:AI/readOnly` | - | Add current buffer or pattern to read-only context. |
-| - [ ] | Ignore Context | `:RummyIgnore [file]` | `:AI/ignore` | - | Exclude buffer or pattern from context. |
+| Switch Model | `:RummyModels`| `:AI/models` | `<leader>am` | Choose from configured model aliases. |
+| Select Persona | `:RummyPersona` | `:AI/persona` | `<leader>ap` | Choose from available markdown personas. |
+| **Diff Management** | | | | |
+| Accept Change | `:RummyAccept` | `:AI/accept` | `<leader>ay` | Apply the current surgical edit and save file. |
+| Reject Change | `:RummyReject` | `:AI/reject` | `<leader>an` | Discard the current pending edit. |
+| Next Diff | `:RummyNext` | `:AI/next` | `<leader>a]` | Jump to the next pending surgical edit. |
+| Prev Diff | `:RummyPrev` | `:AI/prev` | `<leader>a[` | Jump to the previous pending surgical edit. |
+| **Context & Discovery** | | | | |
+| Active Context | `:RummyActive [file]`| `:AI/active` | `<leader>aA` | Add current buffer or pattern to active context. |
+| ReadOnly Context | `:RummyReadOnly [file]` | `:AI/readOnly` | `<leader>aR` | Add current buffer or pattern to read-only context. |
+| Ignore Context | `:RummyIgnore [file]` | `:AI/ignore` | `<leader>aI` | Exclude buffer or pattern from context. |
+| Drop Context | `:RummyDrop [file]` | `:AI/drop` | `<leader>aD` | Demote buffer/pattern to mappable state. |
+
 | - [ ] | Context Tree | `:RummyTree` | `:AI/tree` | `<leader>at` | Select from active/read files in context. |
 | - [ ] | Full Context | `:RummyFullTree` | `:AI/Tree` | `<leader>aT` | Select from all mapped files in the project. |
 | - [ ] | **Roadmap & Meta** | | | | |

@@ -5,16 +5,10 @@ local is_initialized = false
 local init_pending = false
 local pending_queue = {}
 local last_requests = {} 
-M.project_context = { files = {} } -- Store as map for fast lookup: path -> visibility
 local project_path = nil
 local model_display = "Rummy"
 
 M.get_model_display = function() return model_display end
-
-M.get_file_status = function(path)
-  local abs_path = vim.fn.fnamemodify(path, ":p")
-  return M.project_context.files[abs_path] or "mappable"
-end
 
 M.is_project_file = function(path)
   if not project_path then return false end
@@ -55,22 +49,7 @@ local function start_background_job()
             
             if method == "INIT" then
               if result.model_display then model_display = result.model_display end
-              if result.context and result.context.files then
-                for _, f in ipairs(result.context.files) do
-                  if f.path then
-                    local abs = vim.fn.fnamemodify(f.path, ":p")
-                    M.project_context.files[abs] = f.visibility or f.status or "mappable"
-                  end
-                end
-              end
             else
-              -- updateFiles RPC results should update our local context map
-              if method == "UPDATEFILES" and result.files then
-                for _, f in ipairs(result.files) do
-                  local abs = vim.fn.fnamemodify(f.path, ":p")
-                  M.project_context.files[abs] = f.visibility
-                end
-              end
               -- ask/act RPC results are now lightweight status objects.
               if result.status then
                 local turn_id = result.turn or result.sequence or payload.id

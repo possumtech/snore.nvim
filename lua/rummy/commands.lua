@@ -78,7 +78,10 @@ M.setup = function()
     vim.ui.input({ prompt = "Send to " .. model .. "? [Message/ESC to cancel]: " }, function(input)
       if input then
         local packet = string.format('<selection command="%s">\n%s\n</selection>%s', cmd, output, input)
-        require("rummy.client").send("run", { prompt = packet })
+        require("rummy.client").send("act", { 
+          prompt = packet,
+          projectBufferFiles = require("rummy.client").get_project_buffer_files()
+        })
       end
     end)
   end, { nargs = "?", range = true })
@@ -136,29 +139,109 @@ M.setup = function()
     require("rummy.client").send("getFiles", {})
   end, {})
 
+  vim.api.nvim_create_user_command("RummyStatus", function(opts)
+    local file = opts.args ~= "" and opts.args or vim.api.nvim_buf_get_name(0)
+    local rel = require("rummy.client").get_relative_path(file)
+    require("rummy.client").send("fileStatus", { path = rel })
+  end, { nargs = "?", complete = "file" })
+
   vim.api.nvim_create_user_command("RummyToggle", function()
     require("rummy.ui").toggle()
+  end, {})
+
+  -- Diff Management
+  vim.api.nvim_create_user_command("RummyAccept", function()
+    require("rummy.diff").accept()
+  end, {})
+
+  vim.api.nvim_create_user_command("RummyReject", function()
+    require("rummy.diff").reject()
+  end, {})
+
+  vim.api.nvim_create_user_command("RummyNext", function()
+    require("rummy.diff").next()
+  end, {})
+
+  vim.api.nvim_create_user_command("RummyPrev", function()
+    require("rummy.diff").prev()
+  end, {})
+
+  vim.api.nvim_create_user_command("RummyPersona", function()
+    local persona_dir = vim.fn.expand("~/.rummy/personas")
+    if vim.fn.isdirectory(persona_dir) == 0 then
+      vim.notify("Rummy: Persona directory not found at " .. persona_dir, vim.log.levels.ERROR)
+      return
+    end
+
+    local files = vim.fn.globpath(persona_dir, "*.md", false, true)
+    if #files == 0 then
+      vim.notify("Rummy: No persona files (.md) found in " .. persona_dir, vim.log.levels.WARN)
+      return
+    end
+
+    local display_names = {}
+    local name_to_path = {}
+    for _, f in ipairs(files) do
+      local name = vim.fn.fnamemodify(f, ":t:r")
+      table.insert(display_names, name)
+      name_to_path[name] = f
+    end
+
+    vim.ui.select(display_names, { prompt = "Select Rummy Persona:" }, function(choice)
+      if not choice then return end
+      local path = name_to_path[choice]
+      local lines = vim.fn.readfile(path)
+      local content = table.concat(lines, "\n")
+      
+      require("rummy.client").send("persona", { text = content })
+      vim.notify("Rummy: Persona set to '" .. choice .. "'")
+    end)
+  end, {})
+
+  -- Session Management
+  vim.api.nvim_create_user_command("RummyClear", function()
+    require("rummy.client").send("clear", {})
+  end, {})
+
+  vim.api.nvim_create_user_command("RummyStop", function()
+    require("rummy.client").send("stop", {})
+  end, {})
+
+  -- Roadmap & Meta
+  vim.api.nvim_create_user_command("RummyNextTask", function()
+    require("rummy.client").send("next_task", {})
   end, {})
 
   -- Context management via updateFiles
   vim.api.nvim_create_user_command("RummyActive", function(opts)
     local file = opts.args ~= "" and opts.args or vim.api.nvim_buf_get_name(0)
+    local rel = require("rummy.client").get_relative_path(file)
     require("rummy.client").send("updateFiles", {
-      files = { { path = file, visibility = "active" } }
+      files = { { path = rel, visibility = "active" } }
     })
   end, { nargs = "?", complete = "file" })
 
   vim.api.nvim_create_user_command("RummyReadOnly", function(opts)
     local file = opts.args ~= "" and opts.args or vim.api.nvim_buf_get_name(0)
+    local rel = require("rummy.client").get_relative_path(file)
     require("rummy.client").send("updateFiles", {
-      files = { { path = file, visibility = "read_only" } }
+      files = { { path = rel, visibility = "read_only" } }
     })
   end, { nargs = "?", complete = "file" })
 
   vim.api.nvim_create_user_command("RummyIgnore", function(opts)
     local file = opts.args ~= "" and opts.args or vim.api.nvim_buf_get_name(0)
+    local rel = require("rummy.client").get_relative_path(file)
     require("rummy.client").send("updateFiles", {
-      files = { { path = file, visibility = "ignored" } }
+      files = { { path = rel, visibility = "ignored" } }
+    })
+  end, { nargs = "?", complete = "file" })
+
+  vim.api.nvim_create_user_command("RummyDrop", function(opts)
+    local file = opts.args ~= "" and opts.args or vim.api.nvim_buf_get_name(0)
+    local rel = require("rummy.client").get_relative_path(file)
+    require("rummy.client").send("updateFiles", {
+      files = { { path = rel, visibility = "mappable" } }
     })
   end, { nargs = "?", complete = "file" })
 
@@ -195,7 +278,10 @@ M.setup = function()
           active = "RummyActive",
           readOnly = "RummyReadOnly",
           ignore = "RummyIgnore",
+          drop = "RummyDrop",
           test = "RummyTest",
+          status = "RummyStatus",
+          persona = "RummyPersona",
         }
         local cmd_name = mapping[sub] or ("Rummy" .. sub:sub(1, 1):upper() .. sub:sub(2))
         local ok, err = pcall(vim.cmd, range_prefix .. cmd_name .. " " .. sub_args)
