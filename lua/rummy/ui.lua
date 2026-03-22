@@ -131,7 +131,7 @@ M.render_turn = function(turn)
     { t = tostring(turn.request_method or "ASK"):upper(), c = turn.request, g = "RummyBlock_REQUEST", wrap = false, open = true },
     { t = "REASONING", c = turn.reasoning_content, g = "RummyBlock_REASONING", wrap = false, open = false },
     { t = "CONTENT", c = turn.content, g = "RummyBlock_CONTENT", wrap = false, open = false },
-    { t = "REMARK", c = turn.remark, g = "RummyBlock_REASONING", wrap = false, open = true },
+    { t = "REMARK", c = turn.remark, g = "RummyBlock_REASONING", wrap = false, open = false },
     { t = "SUMMARY", c = turn.summary, g = "RummyBlock_CONTENT", wrap = false, open = true },
     { t = "COMMANDS", c = turn.commands, g = "RummyBlock_COMMANDS", wrap = true, open = false },
     { t = "USAGE", c = turn.usage, g = "RummyBlock_USAGE", wrap = true, open = false },

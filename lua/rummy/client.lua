@@ -25,6 +25,10 @@ M.get_relative_path = function(path)
   return rel
 end
 
+local function clear_status()
+  vim.schedule(function() vim.api.nvim_echo({{ "" }}, false, {}) end)
+end
+
 local function start_background_job()
   if background_job then return end
   local script_path = vim.fn.fnamemodify(debug.getinfo(1).source:sub(2), ":h") .. "/background_client.lua"
@@ -48,7 +52,8 @@ local function start_background_job()
             local method = tostring(req_meta.method):upper()
             
             if method == "INIT" then
-              if result.model_display then model_display = result.model_display end
+              local display = result.model_display or result.modelDisplay or result.model
+              if display then model_display = display end
             else
               -- ask/act RPC results are now lightweight status objects.
               if result.status then
@@ -65,7 +70,7 @@ local function start_background_job()
             local method = payload.method
             local params = payload.params or {}
             if method == "run/step/completed" then
-              vim.schedule(function() vim.api.nvim_echo({{ "" }}, false, {}) end) -- Clear progress
+              clear_status()
               if params.turn then
                 require("rummy.ui").render_json_turn(params.runId, params.turn)
               end
@@ -75,7 +80,8 @@ local function start_background_job()
               end)
             elseif method == "run/progress" then
               -- Update status bar or temporary UI
-              if params.model_display then model_display = params.model_display end
+              local display = params.model_display or params.modelDisplay or params.model
+              if display then model_display = display end
               vim.schedule(function()
                 vim.api.nvim_echo({{ model_display .. ": " .. tostring(params.status or "Thinking..."), "None" }}, false, {})
               end)
