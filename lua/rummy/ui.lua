@@ -268,6 +268,13 @@ M.render_turn = function(turn)
   end
 end
 
+M.update_title = function()
+  if win_id and vim.api.nvim_win_is_valid(win_id) then
+    local display = client.get_model_display()
+    vim.api.nvim_win_set_config(win_id, { title = " " .. tostring(display) .. " ", title_pos = "center" })
+  end
+end
+
 M.render_diff = function(params)
   M.render_turn({ id = "diff-" .. os.time(), request_method = "DIFF", request = "Proposed change", diffs = { params }, is_complete = true })
 end

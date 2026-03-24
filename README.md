@@ -23,40 +23,69 @@ Neovim interface for the Rummy agent service.
 The plugin is "polite" by default and does not impose any keybindings. To use the recommended keybindings, add the following to your configuration:
 
 ```lua
--- Apply the recommended Rummy keybindings
 require("rummy").apply_default_keymaps()
 ```
 
-### Keybindings Reference
-
-| Mode | Keybinding | Action |
-| :--- | :--- | :--- |
-| Normal | `<leader>aa` | Toggle Interaction Modal |
-| Normal | `<leader>a?` | Ask Mode (Inquiry) |
-| Normal | `<leader>a:` | Act Mode (Surgical) |
-| Normal | `<leader>a!` | Run Mode (Intelligent Run) |
-| Normal | `<leader>aX` | Clear Session |
-| Normal | `<leader>ax` | Stop Generation |
-| Normal | `<leader>ag` | Select Agent Persona |
-| Normal | `<leader>aD` | Accept Pending Diff |
-| Normal | `<leader>ad` | Reject Pending Diff |
-| Normal | `<leader>an` | Next Pending Diff |
-| Normal | `<leader>ap` | Previous Pending Diff |
-| Normal | `<leader>at` | Context Tree |
-| Normal | `<leader>aT` | Full Project Context Tree |
-| Normal | `<leader>aN` | Perform Next Task from AGENTS.md |
-
 ## Commands
 
-| Command | Shorthand | Description |
-| :--- | :--- | :--- |
-| `:RummyToggle` | `:AI` | Toggle the interaction modal |
-| `:RummyAsk [p]`| `:AI? [p]` | Inquiry mode |
-| `:RummyAct [p]`| `:AI: [p]` | Action mode |
-| `:RummyRun [c]`| `:AI! [c]` | Intelligent run |
-| `:RummyClear` | `:AI/clear` | Reset session |
-| `:RummyStop` | `:AI/stop` | Interrupt generation |
+| Command | AI Shorthand | Description |
+|---|---|---|
+| `:RummyToggle` | `:AI` (no args) | Toggle interaction modal |
+| `:RummyAsk [prompt]` | `:AI? [prompt]` | Ask mode — inquiry |
+| `:RummyAct [prompt]` | `:AI: [prompt]` | Act mode — surgical edits |
+| `:RummyRun [cmd]` | `:AI! [cmd]` | Run mode — execute, capture, send |
+| `:RummyClear` | `:AI/clear` | Clear session |
+| `:RummyStop` | `:AI/stop` | Stop generation |
+| `:RummyModel` | `:AI/model` | Select model |
+| `:RummyPersona` | `:AI/persona` | Select persona |
+| `:RummyActive [file]` | `:AI/active` | Set file to active context |
+| `:RummyReadOnly [file]` | `:AI/readOnly` | Set file to read-only context |
+| `:RummyIgnore [file]` | `:AI/ignore` | Exclude file from context |
+| `:RummyDrop [file]` | `:AI/drop` | Demote file to mappable |
+| `:RummyAccept` | `:AI/accept` | Accept pending diff |
+| `:RummyReject` | `:AI/reject` | Reject pending diff |
+| `:RummyNext` | `:AI/next` | Next diff |
+| `:RummyPrev` | `:AI/prev` | Previous diff |
+| `:RummyName [label]` | `:AI/name` | Label current run |
+| `:RummyRuns` | `:AI/runs` | List/switch labeled runs |
+| `:RummyRename <old> <new>` | `:AI/rename` | Rename a run label |
+| `:RummyDelete <label>` | `:AI/delete` | Delete a run label |
 
-## Protocol
+### Prefix Modifiers
 
-Communication details can be found in [PROTOCOL.md](./PROTOCOL.md).
+Double the prefix for a new session, triple for no context, quadruple to fork:
+
+| Modifier | Ask | Act | Run |
+|---|---|---|---|
+| Standard | `:AI?` | `:AI:` | `:AI!` |
+| New session | `:AI??` | `:AI::` | `:AI!!` |
+| No context | `:AI???` | `:AI:::` | `:AI!!!` |
+| Fork | `:AI????` | `:AI::::` | `:AI!!!!` |
+
+## Keybindings
+
+| Mode | Key | Action |
+|---|---|---|
+| n | `<leader>aa` | Toggle Modal |
+| n | `<leader>a?` | Ask Mode |
+| n | `<leader>a:` | Act Mode |
+| n | `<leader>a!` | Run Mode |
+| n | `<leader>aX` | Clear Session |
+| n | `<leader>ax` | Stop Generation |
+| n | `<leader>am` | Select Model |
+| n | `<leader>ap` | Select Persona |
+| n | `<leader>aA` | Set Active Context |
+| n | `<leader>aR` | Set ReadOnly Context |
+| n | `<leader>aI` | Ignore from Context |
+| n | `<leader>aD` | Drop from Context |
+| n | `<leader>ay` | Accept Diff |
+| n | `<leader>an` | Reject Diff |
+| n | `<leader>a]` | Next Diff |
+| n | `<leader>a[` | Prev Diff |
+| v | `<leader>a?` | Ask with Selection |
+| v | `<leader>a:` | Act with Selection |
+| v | `<leader>a!` | Run with Selection |
+
+## Architecture
+
+See [ARCHITECTURE.md](./ARCHITECTURE.md) for design decisions, RPC protocol, module map, and visibility model.

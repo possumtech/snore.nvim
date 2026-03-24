@@ -23,7 +23,7 @@ describe("rummy.nvim", function()
     assert.is_not_nil(cmds.RummyAct)
     assert.is_not_nil(cmds.RummyInit)
     assert.is_not_nil(cmds.RummyFiles)
-    assert.is_not_nil(cmds.RummyModels)
+    assert.is_not_nil(cmds.RummyModel)
   end)
 
   it("registers polite keymaps on explicit call", function()

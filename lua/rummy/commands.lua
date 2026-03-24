@@ -188,6 +188,7 @@ M.setup = function()
       vim.notify("Rummy: Active run is '" .. tostring(label or rid) .. "'")
     else
       storage.set_label(rid, opts.args)
+      require("rummy.ui").update_title()
       vim.notify("Rummy: Run " .. rid .. " labeled as '" .. opts.args .. "'")
     end
   end, { nargs = "?" })
@@ -209,6 +210,7 @@ M.setup = function()
       if choice then
         local rid = storage.get_run_id(choice)
         client.set_current_run_id(rid)
+        require("rummy.ui").update_title()
         vim.notify("Rummy: Switched to run '" .. choice .. "'")
       end
     end)
@@ -224,6 +226,7 @@ M.setup = function()
     local rid = storage.get_run_id(old)
     if rid then
       storage.set_label(rid, new)
+      require("rummy.ui").update_title()
       vim.notify("Rummy: Renamed '" .. old .. "' to '" .. new .. "'")
     else
       vim.notify("Rummy: Label '" .. old .. "' not found", vim.log.levels.ERROR)
@@ -284,8 +287,37 @@ M.setup = function()
     require("rummy.client").send("ping", {})
   end, {})
 
-  vim.api.nvim_create_user_command("RummyModels", function()
-    require("rummy.client").send("getModels", {})
+  vim.api.nvim_create_user_command("RummyModel", function()
+    local client = require("rummy.client")
+    local models = client.get_available_models()
+
+    if #models == 0 then
+      client.send("getModels", {})
+      local ok = vim.wait(3000, function() return #client.get_available_models() > 0 end, 50)
+      if not ok then
+        vim.notify("Rummy: No models available. Try RummyInit first.", vim.log.levels.WARN)
+        return
+      end
+      models = client.get_available_models()
+    end
+
+    local options = {}
+    local label_to_val = {}
+    for _, m in ipairs(models) do
+      local label = type(m) == "table" and (m.alias or m.actual) or tostring(m)
+      table.insert(options, label)
+      label_to_val[label] = type(m) == "table" and (m.alias or m.actual) or m
+    end
+
+    vim.ui.select(options, {
+      prompt = "Select Rummy Model:",
+    }, function(choice)
+      if choice then
+        local model_val = label_to_val[choice]
+        client.send("setModel", { model = model_val })
+        vim.notify("Rummy: Model set to " .. choice)
+      end
+    end)
   end, {})
 
   vim.api.nvim_create_user_command("RummyFiles", function()
@@ -444,7 +476,7 @@ M.setup = function()
         local mapping = {
           init = "RummyInit",
           ping = "RummyPing",
-          models = "RummyModels",
+          model = "RummyModel",
           files = "RummyFiles",
           active = "RummyActive",
           readOnly = "RummyReadOnly",
@@ -475,25 +507,25 @@ M.setup = function()
     function! RummyAIAbbrev(chars)
       let l:line = getcmdline()
       let l:type = getcmdtype()
-      if l:type == ':' && l:line =~# '^AI' . a:chars . '$'
+      if l:type == ':' && l:line ==# 'AI' . a:chars
         return 'AI ' . a:chars
       endif
       return 'AI' . a:chars
     endfunction
 
-    cabbrev <expr> AI?   RummyAIAbbrev('?')
-    cabbrev <expr> AI??  RummyAIAbbrev('??')
-    cabbrev <expr> AI??? RummyAIAbbrev('???')
+    cabbrev <expr> AI?    RummyAIAbbrev('?')
+    cabbrev <expr> AI??   RummyAIAbbrev('??')
+    cabbrev <expr> AI???  RummyAIAbbrev('???')
     cabbrev <expr> AI???? RummyAIAbbrev('????')
-    cabbrev <expr> AI:   RummyAIAbbrev(':')
-    cabbrev <expr> AI::  RummyAIAbbrev('::')
-    cabbrev <expr> AI::: RummyAIAbbrev(':::')
+    cabbrev <expr> AI:    RummyAIAbbrev(':')
+    cabbrev <expr> AI::   RummyAIAbbrev('::')
+    cabbrev <expr> AI:::  RummyAIAbbrev(':::')
     cabbrev <expr> AI:::: RummyAIAbbrev('::::')
-    cabbrev <expr> AI!   (getcmdtype() == ':' && getcmdline() ==# 'AI!') ? 'AI !' : 'AI!'
-    cabbrev <expr> AI!!  RummyAIAbbrev('!!')
-    cabbrev <expr> AI!!! RummyAIAbbrev('!!!')
+    cabbrev <expr> AI!    RummyAIAbbrev('!')
+    cabbrev <expr> AI!!   RummyAIAbbrev('!!')
+    cabbrev <expr> AI!!!  RummyAIAbbrev('!!!')
     cabbrev <expr> AI!!!! RummyAIAbbrev('!!!!')
-    cabbrev <expr> AI/   (getcmdtype() == ':' && getcmdline() ==# 'AI/') ? 'AI /' : 'AI/'
+    cabbrev <expr> AI/    RummyAIAbbrev('/')
   ]])
 end
 

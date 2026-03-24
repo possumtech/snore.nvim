@@ -1,80 +1,50 @@
-# Rummy.nvim
+# Rummy.nvim — Project Scratchpad
 
-## The Plan
+## Principles
 
-I need a standard best practices neovim plugin with the following functionality:
+* Lean Neovim client — all AI logic lives server-side (Rummy service, port 3045)
+* Polite keybindings — never imposed, only on explicit `apply_default_keymaps()`
+* Built in coordination with the Rummy service — expect the server API to evolve
+* Robust unit, integration, and e2e testing (no mocking on e2e)
+* `demo.sh` for isolated testing outside user's nvim ecosystem
 
-* Interact with Rummy WebSocket (port 3045 / ~/repo/rummy/main)
-* Implement the functionality shown below, leveraging Rummy as the agent service:
-* The keyboard shortcuts must be offered in the best practice way for a neovim plugin, politely, as an encouraged option.
-* This plugin is being built in coordination with the development of Rummy, so expect the service to not work.
-* I'll be passing communications back and forth between this and that project.
-* It's important to keep this project as lean as possible, relying on Rummy to handle all functionality that's not directly NVIM-related.
-* a demo.sh that allows me to test out the plugin isolated from my local nvim ecosystem.
-* robust unit, integration, and e2e testing (no mocking on e2e!)
+## Progress
 
-### Commands
+### Implemented
 
-| Implemented | Action | Primary Command | AI Shortcut | Keybinding | Description |
-| - [ ] | :--- | :--- | :--- | :--- | :--- |
-| - [ ] | **Interaction** | | | | |
-| - [ ] | **Toggle Modal** | `:RummyToggle` | `:AI` (empty) | `<leader>aa` | Open/close the interaction history modal. |
-| - [ ] | **Ask Mode** | `:RummyAsk [prompt]`| `:AI? [prompt]`| `<leader>a?` | Inquiry mode; read-only discovery actions only. |
-| - [ ] | **Act Mode** | `:RummyAct [prompt]`| `:AI: [prompt]`| `<leader>a:` | Action mode; surgical edits and system commands. |
-| - [ ] | **Run Mode** | `:RummyRun [cmd]` | `:AI! [cmd]` | `<leader>a!` | Intelligent run; executes selection or command. |
-| - [ ] | **Session** | | | | |
-| - [ ] | Clear Session | `:RummyClear` | `:AI/clear` | `<leader>aX` | Reset session history and clear all turns. |
-| - [ ] | Stop Generation | `:RummyStop` | `:AI/stop` | `<leader>ax` | Interrupt current LLM stream or reset idle state. |
-| Switch Model | `:RummyModels`| `:AI/models` | `<leader>am` | Choose from configured model aliases. |
-| Select Persona | `:RummyPersona` | `:AI/persona` | `<leader>ap` | Choose from available markdown personas. |
-| **Diff Management** | | | | |
-| Accept Change | `:RummyAccept` | `:AI/accept` | `<leader>ay` | Apply the current surgical edit and save file. |
-| Reject Change | `:RummyReject` | `:AI/reject` | `<leader>an` | Discard the current pending edit. |
-| Next Diff | `:RummyNext` | `:AI/next` | `<leader>a]` | Jump to the next pending surgical edit. |
-| Prev Diff | `:RummyPrev` | `:AI/prev` | `<leader>a[` | Jump to the previous pending surgical edit. |
-| **Context & Discovery** | | | | |
-| Active Context | `:RummyActive [file]`| `:AI/active` | `<leader>aA` | Add current buffer or pattern to active context. |
-| ReadOnly Context | `:RummyReadOnly [file]` | `:AI/readOnly` | `<leader>aR` | Add current buffer or pattern to read-only context. |
-| Ignore Context | `:RummyIgnore [file]` | `:AI/ignore` | `<leader>aI` | Exclude buffer or pattern from context. |
-| Drop Context | `:RummyDrop [file]` | `:AI/drop` | `<leader>aD` | Demote buffer/pattern to mappable state. |
+- [x] Core interaction: Ask, Act, Run with visual selection, range, modifiers (reset/noContext/fork)
+- [x] AI metacommand with prefix shorthands (`?`, `:`, `!`) and `/` subcommand routing
+- [x] History modal with markdown rendering, atomic turn replacement, folding
+- [x] Run labeling: name, rename, delete, list/switch, auto-label on first completion
+- [x] Label persistence via `stdpath("data")/rummy_labels.json`
+- [x] Diff management: accept, reject, next, prev (via notification RPCs)
+- [x] Context visibility: active, readOnly, ignore, drop (per file/pattern)
+- [x] Persona selection from `~/.rummy/personas/*.md`
+- [x] Model list caching from INIT and GETMODELS responses
+- [x] Model picker (`RummyModel` / `AI/model`)
+- [x] Background process isolation (headless nvim + WebSocket bridge)
 
-| - [ ] | Context Tree | `:RummyTree` | `:AI/tree` | `<leader>at` | Select from active/read files in context. |
-| - [ ] | Full Context | `:RummyFullTree` | `:AI/Tree` | `<leader>aT` | Select from all mapped files in the project. |
-| - [ ] | **Roadmap & Meta** | | | | |
-| - [ ] | Perform Next Task| `:RummyNextTask` | `:AI/next_task`| `<leader>aN` | Execute the first unchecked task in `AGENTS.md`. |
-| - [ ] | Save Session | `:RummySave [name]` | `:AI/save` | - | Export current DOM to an XML file. |
-| - [ ] | Load Session | `:RummyLoad [name]` | `:AI/load` | - | Import a session from an XML file. |
-| - [ ] | Run Tests | `:RummyTest` | `:AI/test` | - | Execute the project test suite. |
-| - [ ] | Ralph Loop | `:RummyRalph` | `:AI/ralph` | - | Run the Ralph failure analysis loop. |
+### In Progress
 
-### AI Shortcut Shorthands
+- [ ] Model selection redesign: `preferred_model` client state → new run on next ask/act (remove `setModel` RPC)
+- [ ] `RummyModel` with optional arg for direct selection (`AI/model sonnet`)
+- [ ] Reconcile context.lua dead module vs commands.lua direct RPC sends
+- [ ] `RummyClear` should clean up label for current run from storage
+- [ ] Add missing routes to AI/ explicit mapping (clear, stop, accept, reject, next, prev)
+- [ ] Remove `RummyNextTask` command and `<leader>aN` keymap
+- [ ] Remove dead keymaps: `<leader>at` (tree), `<leader>aT` (full tree) — or implement them
+- [ ] Fix 2 failing `visual_protocol_spec.lua` tests (Run mode selection — pre-existing)
 
-*   **`:AI`**: (No arguments) Calls `:RummyToggle`.
-*   **`:AI [prompt]`**: (With space) Calls `:RummyAsk [prompt]`.
-*   **`:AI? [prompt]`**: Calls `:RummyAsk [prompt]`.
-*   **`:AI: [prompt]`**: Calls `:RummyAct [prompt]`.
-*   **`:AI! [cmd]`**: Calls `:RummyRun [cmd]`.
-*   **`:AI/[sub] [args]`**: Calls the corresponding `:Rummy[Sub]` command.
+### Decided Against
 
-## Visual Selection Protocol
+- ~~RummyRalph / AI/ralph~~ — removed
+- ~~RummyNextTask / AI/next_task~~ — removed
+- ~~RummySave / RummyLoad~~ — replaced by persistent label↔runId table
+- ~~setModel RPC~~ — model selection creates a new run instead
 
-### 1. Multi-Mode Selection Capture
-Supports all Neovim visual modes:
-*   **Character (`v`)**: Precise start/end coordinates.
-*   **Line (`V`)**: Automatic column 1 to line-length range.
-*   **Block (`<C-V>`)**: Rectangular multiline capture.
+### Open Questions
 
-### 2. Selection Envelope (Ask/Act)
-When a selection is active, the prompt is wrapped in a `<selection>` tag:
-` <selection file="[abs_path]" first_row="[r1]" first_col="[c1]" final_row="[r2]" final_col="[c2]">[TEXT]</selection>[ANNOTATION]`
-
-### 3. Intelligent Run Mode (`AI!`)
-*   **Command Logic**: 
-    *   If `[annotation]` provided: `Command = [annotation]`, `Parameters = [selection]`.
-    *   If no `[annotation]`: `Command = [selection]`.
-*   **Execution Flow**:
-    1.  Execute resolved command locally.
-    2.  Capture stdout/stderr.
-    3.  Prompt: `Send to [displayAlias]? (Enter message or ESC to cancel)`.
-*   **Outgoing Packet**:
-    `<selection command="[resolved_cmd]">[OUTPUT]</selection>[MESSAGE]`
+- Context tree commands (`RummyTree`, `RummyFullTree`): implement or cut? `context.lua` has `tree()`/`full_tree()` functions but they're never wired to commands.
+- `context.lua` uses `context/add` + `context/tree` RPC methods. `commands.lua` sends `activate`/`readOnly`/`ignore`/`drop`. Which is the actual server API?
+- Should `RummyClear` remove the current run's label, or keep labels as persistent history even after session reset?
+- Storage pruning: how to handle orphaned labels when server loses runs?

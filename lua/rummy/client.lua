@@ -8,6 +8,7 @@ local last_requests = {}
 local project_path = nil
 local model_display = "Rummy"
 local current_run_id = nil
+local available_models = {}
 
 M.get_model_display = function() 
   if current_run_id then
@@ -19,6 +20,7 @@ end
 
 M.set_current_run_id = function(rid) current_run_id = rid end
 M.get_current_run_id = function() return current_run_id end
+M.get_available_models = function() return available_models end
 
 M.is_project_file = function(path)
   if not project_path then return false end
@@ -67,6 +69,13 @@ local function start_background_job()
               if display and display ~= vim.NIL and display ~= "" then
                 model_display = tostring(display)
               end
+              if result.availableModels then
+                available_models = result.availableModels
+              elseif result.models then
+                available_models = result.models
+              end
+            elseif method == "GETMODELS" then
+              available_models = result
             else
               -- ask/act RPC results are now lightweight status objects.
               if result.status then
@@ -106,12 +115,12 @@ local function start_background_job()
                 local assistant = turn.assistant or {}
                 local summary = assistant.summary
                 if summary and summary ~= vim.NIL and summary ~= "" then
-                  vim.api.nvim_echo({{ model_display .. ": " .. tostring(summary), "None" }}, false, {})
+                  vim.api.nvim_echo({{ M.get_model_display() .. ": " .. tostring(summary), "None" }}, false, {})
                 end
                 require("rummy.ui").render_json_turn(params.runId, params.turn)
               end
             elseif method == "run/step/user_prompt" then
-              vim.ui.input({ prompt = model_display .. " prompt: ", default = params.default or "" }, function(input)
+              vim.ui.input({ prompt = M.get_model_display() .. " prompt: ", default = params.default or "" }, function(input)
                 M.send("run/step/response", { runId = params.runId, response = input or "" })
               end)
             elseif method == "run/progress" then
@@ -122,12 +131,12 @@ local function start_background_job()
                 model_display = tostring(display)
               end
               vim.schedule(function()
-                vim.api.nvim_echo({{ model_display .. ": " .. tostring(params.status or "Thinking..."), "None" }}, false, {})
+                vim.api.nvim_echo({{ M.get_model_display() .. ": " .. tostring(params.status or "Thinking..."), "None" }}, false, {})
               end)
             elseif method == "ui/render" then
               require("rummy.ui").render(params.text, params.append)
             elseif method == "ui/notify" then
-              vim.notify(model_display .. ": " .. tostring(params.text), params.level)
+              vim.notify(M.get_model_display() .. ": " .. tostring(params.text), params.level)
             elseif method == "editor/diff" then
               require("rummy.ui").render_diff(params)
             end
