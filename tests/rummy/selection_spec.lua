@@ -56,4 +56,33 @@ describe("rummy.selection", function()
     -- Block selection should concatenate the parts
     assert.is_not_nil(result:match("ne\nne"))
   end)
+
+  it("omits row/col if buffer is modified", function()
+    -- Use a real file to ensure modified works as expected
+    local fname = vim.fn.getcwd() .. "/modified_test.lua"
+    local f = io.open(fname, "w")
+    f:write("original line\n")
+    f:close()
+    
+    local b = vim.fn.bufadd(fname)
+    vim.fn.bufload(b)
+    vim.api.nvim_set_current_buf(b)
+    
+    -- Modify it
+    vim.api.nvim_buf_set_lines(b, 0, 1, false, {"modified line"})
+    assert.is_true(vim.bo.modified, "Buffer should be modified")
+    
+    vim.fn.setpos("'<", {0, 1, 1, 0})
+    vim.fn.setpos("'>", {0, 1, 8, 0})
+
+    local result = selection.get_selection(nil, nil, "v")
+    assert.is_not_nil(result)
+    assert.are.equals("true", result:match('modified="([^"]+)"'))
+    assert.is_nil(result:match('first_row'))
+    assert.is_nil(result:match('first_col'))
+    
+    -- Cleanup
+    vim.api.nvim_buf_delete(b, { force = true })
+    os.remove(fname)
+  end)
 end)

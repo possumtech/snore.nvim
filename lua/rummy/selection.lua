@@ -55,11 +55,19 @@ function M.get_selection(start_pos, end_pos, forced_mode)
   local client = require("rummy.client")
   local abs_path = vim.api.nvim_buf_get_name(0)
   local rel_path = client.get_relative_path(abs_path)
+  local is_modified = vim.bo.modified
 
-  return string.format(
-    '<selection file="%s" first_row="%d" first_col="%d" final_row="%d" final_col="%d">\n%s\n</selection>',
-    rel_path, r1, c1, r2, c2, selected_text
-  )
+  if is_modified then
+    return string.format(
+      '<selection file="%s" modified="true">\n%s\n</selection>',
+      rel_path, selected_text
+    )
+  else
+    return string.format(
+      '<selection file="%s" first_row="%d" first_col="%d" final_row="%d" final_col="%d">\n%s\n</selection>',
+      rel_path, r1, c1, r2, c2, selected_text
+    )
+  end
 end
 
 return M
