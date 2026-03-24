@@ -19,7 +19,6 @@ rummy.nvim is a thin Neovim client for the Rummy agent service. All AI logic liv
 | `selection.lua` | Visual selection capture. Outputs `<selection>` XML envelope. |
 | `keymaps.lua` | Polite default keybindings. Only applied on explicit `apply_default_keymaps()`. |
 | `diff.lua` | Diff accept/reject/navigate. Thin wrapper over `client.send_async()` notifications. |
-| `context.lua` | Context management functions. **FIXME: Dead module. Never called by commands.lua. Commands send RPC directly with different method names (`activate` vs `context/add`). Decide: use this module or delete it.** |
 | `events.lua` | Reserved stub. Empty `setup()`. |
 
 ---
@@ -43,9 +42,9 @@ rummy.nvim is a thin Neovim client for the Rummy agent service. All AI logic liv
 | `RummyAskFork` | `*` | yes | — | Ask with `fork=true` |
 | `RummyActFork` | `*` | yes | — | Act with `fork=true` |
 | **Session** |
-| `RummyClear` | 0 | — | — | Reset session. **FIXME: Does not clean up storage labels. Should it delete the label for the current run? Or leave labels as persistent history?** |
+| `RummyClear` | 0 | — | — | Reset session. Deletes current run's label from storage, then sends `clear` RPC. |
 | `RummyStop` | 0 | — | — | Interrupt current generation |
-| `RummyModel` | 0 | — | — | Select model. **FIXME: Currently sends `setModel` RPC. Design decision: selecting a model should set `preferred_model` on the client and create a new run on next ask/act, not mutate the current run. Needs `nargs = "?"` to accept direct model name.** |
+| `RummyModel` | `?` | — | — | Select model. With args: direct selection. Without args: picker. Stores selection; next ask/act starts a new run with that model. |
 | `RummyPersona` | 0 | — | — | Pick persona from `~/.rummy/personas/*.md` |
 | **Run Management** |
 | `RummyName` | `?` | — | — | Label current run, or show current label if no arg |
@@ -64,11 +63,12 @@ rummy.nvim is a thin Neovim client for the Rummy agent service. All AI logic liv
 | `RummyDrop` | `?` file | — | — | Demote file/pattern to mappable |
 | `RummyFiles` | 0 | — | — | Request full project file tree from server |
 | `RummyStatus` | `?` file | — | — | Request visibility status of a file |
+| **Test** |
+| `RummyTest` | `?` | — | — | With args: set test command. Without args: run saved command, prompt before sending results. |
+| `RummyTestAuto` | 0 | — | — | Run saved test command and auto-send results to model without prompting. |
 | **Meta** |
 | `RummyInit` | 0 | — | — | Initialize project connection |
 | `RummyPing` | 0 | — | — | Ping the server |
-| `RummyTest` | `?` | yes | — | Execute test command, capture output, send to server |
-| `RummyNextTask` | 0 | — | — | **FIXME: Remove. No longer planned.** |
 
 ---
 
@@ -103,10 +103,9 @@ All keymaps are polite — only applied via `require("rummy").apply_default_keym
 | n | `<leader>an` | `:RummyReject<CR>` | Reject Change |
 | n | `<leader>a]` | `:RummyNext<CR>` | Next Diff |
 | n | `<leader>a[` | `:RummyPrev<CR>` | Prev Diff |
-| **Meta** |
-| n | `<leader>at` | `:AI/tree<CR>` | **FIXME: No `RummyTree` command registered. Keymap is dead. Either implement or remove.** |
-| n | `<leader>aT` | `:AI/Tree<CR>` | **FIXME: No `RummyFullTree` command registered. Keymap is dead. Either implement or remove.** |
-| n | `<leader>aN` | `:RummyNextTask<CR>` | **FIXME: Remove. No longer planned.** |
+| **Test** |
+| n | `<leader>at` | `:RummyTest ` | Set/Run Test (leaves cmdline open) |
+| n | `<leader>aT` | `:RummyTestAuto<CR>` | Auto-Send Test Results |
 
 ---
 
@@ -147,30 +146,30 @@ The abbreviation function uses exact match (`==#`) to only trigger when the cmdl
 
 Explicit mapping in `commands.lua`. Unmatched subcommands fall through to `Rummy` + capitalize(sub).
 
-| Subcommand | Routes to | Status |
-|---|---|---|
-| `AI/init` | `RummyInit` | ✓ |
-| `AI/ping` | `RummyPing` | ✓ |
-| `AI/model` | `RummyModel` | ✓ |
-| `AI/files` | `RummyFiles` | ✓ |
-| `AI/active` | `RummyActive` | ✓ |
-| `AI/readOnly` | `RummyReadOnly` | ✓ |
-| `AI/ignore` | `RummyIgnore` | ✓ |
-| `AI/drop` | `RummyDrop` | ✓ |
-| `AI/test` | `RummyTest` | ✓ |
-| `AI/status` | `RummyStatus` | ✓ |
-| `AI/persona` | `RummyPersona` | ✓ |
-| `AI/name` | `RummyName` | ✓ |
-| `AI/runs` | `RummyRuns` | ✓ |
-| `AI/rename` | `RummyRename` | ✓ |
-| `AI/delete` | `RummyDelete` | ✓ |
-| `AI/clear` | *(not in map)* | **FIXME: Works via fallback (`RummyClear`), but should be explicit in the routing map for clarity.** |
-| `AI/stop` | *(not in map)* | **FIXME: Same — works via fallback, should be explicit.** |
-| `AI/accept` | *(not in map)* | **FIXME: Same.** |
-| `AI/reject` | *(not in map)* | **FIXME: Same.** |
-| `AI/next` | *(not in map)* | **FIXME: Same.** |
-| `AI/prev` | *(not in map)* | **FIXME: Same.** |
-| `AI/tree` | *(not in map)* | **FIXME: Falls through to `RummyTree` which doesn't exist. Dead route.** |
+| Subcommand | Routes to |
+|---|---|
+| `AI/init` | `RummyInit` |
+| `AI/ping` | `RummyPing` |
+| `AI/model` | `RummyModel` |
+| `AI/files` | `RummyFiles` |
+| `AI/active` | `RummyActive` |
+| `AI/readOnly` | `RummyReadOnly` |
+| `AI/ignore` | `RummyIgnore` |
+| `AI/drop` | `RummyDrop` |
+| `AI/test` | `RummyTest` |
+| `AI/testAuto` | `RummyTestAuto` |
+| `AI/status` | `RummyStatus` |
+| `AI/persona` | `RummyPersona` |
+| `AI/name` | `RummyName` |
+| `AI/runs` | `RummyRuns` |
+| `AI/rename` | `RummyRename` |
+| `AI/delete` | `RummyDelete` |
+| `AI/clear` | `RummyClear` |
+| `AI/stop` | `RummyStop` |
+| `AI/accept` | `RummyAccept` |
+| `AI/reject` | `RummyReject` |
+| `AI/next` | `RummyNext` |
+| `AI/prev` | `RummyPrev` |
 
 ---
 
@@ -202,18 +201,15 @@ Client (client.lua) → JSON-RPC over stdin/stdout → Background process (backg
 | Method | Type | Params | Sent by |
 |---|---|---|---|
 | `init` | request | `projectPath`, `projectName`, `clientId`, `projectBufferFiles` | `RummyInit` / auto on first send |
-| `ask` | request | `prompt`, `projectBufferFiles`, `runId?`, `noContext?`, `reset?`, `fork?` | `RummyAsk` and variants |
-| `act` | request | same as ask | `RummyAct`, `RummyRun` |
-| `test` | request | `prompt` (selection XML) | `RummyTest` |
+| `ask` | request | `prompt`, `projectBufferFiles`, `runId?`, `noContext?`, `reset?`, `fork?`, `model?` | `RummyAsk` and variants. `model` + `reset` sent when a model was selected via `RummyModel`. |
+| `act` | request | same as ask | `RummyAct`, `RummyRun`, `RummyTest`, `RummyTestAuto` |
 | `clear` | request | — | `RummyClear` |
 | `stop` | request | — | `RummyStop` |
 | `ping` | request | — | `RummyPing` |
 | `getModels` | request | — | `RummyModel` (when cache empty) |
-| `setModel` | request | `model` | **FIXME: Remove. Model selection should set `preferred_model` client-side and start a new run, not mutate the current run via RPC.** |
 | `getFiles` | request | — | `RummyFiles` |
 | `fileStatus` | request | `path` | `RummyStatus` |
 | `persona` | request | `text` | `RummyPersona` |
-| `next_task` | request | — | **FIXME: Remove with `RummyNextTask`.** |
 | `activate` | request | `pattern` | `RummyActive` |
 | `readOnly` | request | `pattern` | `RummyReadOnly` |
 | `ignore` | request | `pattern` | `RummyIgnore` |
@@ -222,8 +218,6 @@ Client (client.lua) → JSON-RPC over stdin/stdout → Background process (backg
 | `diff/reject` | notification | — | `RummyReject` |
 | `diff/next` | notification | — | `RummyNext` |
 | `diff/prev` | notification | — | `RummyPrev` |
-
-**FIXME: `context.lua` defines `context/add` and `context/tree` methods that are never used. `commands.lua` sends `activate`/`readOnly`/`ignore`/`drop` directly. Reconcile or delete `context.lua`.**
 
 ### Server → Client Methods
 
@@ -261,7 +255,13 @@ Managed as module-level locals in `client.lua`:
 | `model_display` | string | Current model display name (alias or actual) |
 | `current_run_id` | string/nil | Active run identifier |
 | `available_models` | table | Cached model list from server |
-| *(missing)* | | **FIXME: Need `preferred_model` field. Set by `RummyModel` selection. Included in `ask`/`act` params as `model`. Cleared on reset/clear.** |
+| `selected_model` | string/nil | Model chosen via `RummyModel`. Consumed (set to nil) on next `ask`/`act`, which sends `model` + `reset=true` to start a new run. |
+
+Managed as module-level field in `commands.lua`:
+
+| Variable | Type | Purpose |
+|---|---|---|
+| `M._test_command` | string/nil | Saved test shell command for `RummyTest`/`RummyTestAuto` |
 
 ---
 
@@ -293,9 +293,13 @@ Managed as module-level locals in `client.lua`:
 | `delete_label(label)` | Remove label and its run mapping |
 | `generate_auto_label(model_alias, is_fork, parent_id)` | Generates unique label: `Model`, `Model2`, `ModelFork`, `ModelFork2`, etc. |
 
-**FIXME: `RummyClear` sends `clear` RPC but does not clean up the label for `current_run_id` from storage. Should clearing a session also remove or archive the label? Current behavior: orphaned labels accumulate.**
+### Lifecycle
 
-**FIXME: No bulk cleanup. If the server loses a run, the label persists forever. Consider a `storage.prune()` or reconciliation on init.**
+- Labels are created automatically on first `run/step/completed` via `generate_auto_label`
+- Labels are deleted when `RummyClear` is called (cleans up current run's label)
+- Manual management via `RummyName`, `RummyRename`, `RummyDelete`
+
+**FIXME: No bulk cleanup. If the server loses a run, the label persists forever. Consider reconciliation on init via server's discover endpoint.**
 
 ---
 
@@ -317,12 +321,7 @@ The visibility system controls what files the model can see and edit. State is m
 **`fileStatus`** — Query status of a single file.
 ```json
 { "method": "fileStatus", "params": { "path": "src/main.js" } }
-→ { "result": { "path": "src/main.js", "visibility": "active", "is_buffered": true, "is_git_ignored": false, "size": 1024 } }
-```
-
-**`updateFiles`** — Override visibility of one or more files. This is the only way to change a file's state.
-```json
-{ "method": "updateFiles", "params": { "files": [{ "path": "src/config.js", "visibility": "read_only" }] } }
+→ { "result": { "path": "...", "visibility": "active", "is_buffered": true, "is_git_ignored": false, "size": 1024 } }
 ```
 
 **`getFiles`** — Full project tree with visibility status.
@@ -331,7 +330,13 @@ The visibility system controls what files the model can see and edit. State is m
 → { "result": [{ "path": "src/main.js", "visibility": "active", "is_buffered": true }, ...] }
 ```
 
-**FIXME: The client commands `RummyActive`/`RummyReadOnly`/`RummyIgnore`/`RummyDrop` send `activate`/`readOnly`/`ignore`/`drop` as individual RPC methods with `{ pattern }`. The visibility spec above defines `updateFiles` as the single mutation endpoint. These need to be reconciled with the actual server API.**
+**`activate` / `readOnly` / `ignore` / `drop`** — Change visibility of a file or glob pattern. These are the canonical mutation methods — one per visibility level.
+```json
+{ "method": "activate", "params": { "pattern": "src/*.js" } }
+{ "method": "readOnly", "params": { "pattern": "README.md" } }
+{ "method": "ignore", "params": { "pattern": ".env" } }
+{ "method": "drop", "params": { "pattern": "src/old/**" } }
+```
 
 ---
 
@@ -361,7 +366,7 @@ The visibility system controls what files the model can see and edit. State is m
 </selection>
 ```
 
-### Run Mode Output Packet
+### Run/Test Output Packet
 
 After local execution, output is wrapped as:
 ```xml
@@ -404,14 +409,26 @@ Expression-based (`foldmethod=expr`). On new turn render:
 
 ## Model Selection Design
 
-**Decision**: Selecting a model sets a client-side `preferred_model`. The next `ask`/`act` call includes `model` in its params. The server creates a new run with that model. No `setModel` RPC.
+**Principle**: A model is a property of a run. Changing models means starting a new run.
 
 **Flow**:
 1. `:AI/model` (no args) → picker from `available_models` cache
 2. `:AI/model sonnet` (with args) → direct selection by name
-3. Selection sets `preferred_model` on client
-4. Next `ask`/`act` includes `{ model: preferred_model }` in params
+3. Selection stored as `selected_model` in `client.lua`
+4. Next `ask`/`act` call consumes `selected_model` → sends `{ model, reset: true }` in params
 5. Server starts a new run with the requested model
-6. Auto-label reflects the new model name
+6. `selected_model` is cleared after consumption (one-shot)
+7. Auto-label on `run/step/completed` reflects the new model name
 
-**FIXME: Not yet implemented. Current code sends `setModel` RPC. Needs: `preferred_model` client state, `nargs = "?"` on `RummyModel`, model param injection in `ask`/`act`/`run` flows.**
+---
+
+## Test Command Design
+
+**Flow**:
+1. `:RummyTest <cmd>` or `<leader>at <cmd><CR>` → saves test command for the session
+2. `:RummyTest` or `<leader>at<CR>` → runs saved command, captures output, prompts user before sending to model via `act` RPC
+3. `:RummyTestAuto` or `<leader>aT` → runs saved command and auto-sends results to model without prompting
+
+Test command is stored as `M._test_command` in `commands.lua` (session-scoped, not persisted).
+
+Output is wrapped in the standard `<selection command="..." type="output">` envelope and sent as an `act` request with the current run context.

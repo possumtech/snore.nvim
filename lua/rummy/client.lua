@@ -9,18 +9,25 @@ local project_path = nil
 local model_display = "Rummy"
 local current_run_id = nil
 local available_models = {}
+local selected_model = nil
 
-M.get_model_display = function() 
+M.get_model_display = function()
   if current_run_id then
     local label = require("rummy.storage").get_label(current_run_id)
     if label then return label end
   end
-  return model_display 
+  return model_display
 end
 
 M.set_current_run_id = function(rid) current_run_id = rid end
 M.get_current_run_id = function() return current_run_id end
 M.get_available_models = function() return available_models end
+M.set_selected_model = function(model) selected_model = model end
+M.consume_selected_model = function()
+  local m = selected_model
+  selected_model = nil
+  return m
+end
 
 M.is_project_file = function(path)
   if not project_path then return false end

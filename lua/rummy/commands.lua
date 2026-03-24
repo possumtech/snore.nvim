@@ -43,6 +43,12 @@ M.ask = function(opts)
 
   if opts.fork then params.fork = true end
 
+  local model = client.consume_selected_model()
+  if model then
+    params.model = model
+    params.reset = true
+  end
+
   client.send("ask", params)
 end
 
@@ -59,8 +65,8 @@ M.act = function(opts)
     params.projectBufferFiles = {}
   end
 
-  if opts.reset then 
-    params.reset = true 
+  if opts.reset then
+    params.reset = true
   elseif opts.noContext then
     params.noContext = true
     params.projectBufferFiles = {}
@@ -69,6 +75,12 @@ M.act = function(opts)
   end
 
   if opts.fork then params.fork = true end
+
+  local model = client.consume_selected_model()
+  if model then
+    params.model = model
+    params.reset = true
+  end
 
   client.send("act", params)
 end
@@ -243,52 +255,69 @@ M.setup = function()
   vim.api.nvim_create_user_command("RummyRun", M.run, { nargs = "*", range = true })
 
   vim.api.nvim_create_user_command("RummyTest", function(opts)
-    local mode = vim.fn.mode()
-    local selection = nil
-    
-    if mode:match("[vV\22]") then
-      selection = require("rummy.selection").get_selection()
-    elseif opts.range > 0 then
-      local start_pos = {0, opts.line1, 1, 0}
-      local end_pos = {0, opts.line2, 1000, 0}
-      selection = require("rummy.selection").get_selection(start_pos, end_pos, "V")
-    end
-    
-    local cmd = opts.args
-    local params = ""
+    local client = require("rummy.client")
 
-    if selection then
-      local selected_text = selection:match("<selection.->\n(.-)\n</selection>")
-      if cmd ~= "" then
-        params = selected_text
-      else
-        cmd = selected_text
-      end
-    end
-
-    if cmd == "" then
-      vim.notify("Rummy: No test to run", vim.log.levels.ERROR)
+    if opts.args ~= "" then
+      M._test_command = opts.args
+      vim.notify("Rummy: Test command set to '" .. opts.args .. "'")
       return
     end
 
-    local full_cmd = cmd .. (params ~= "" and (" " .. params) or "")
-    local output = vim.fn.system(full_cmd)
-    local model = require("rummy.client").get_model_display()
+    if not M._test_command then
+      vim.notify("Rummy: No test command set. Use :RummyTest <command>", vim.log.levels.WARN)
+      return
+    end
+
+    local output = vim.fn.system(M._test_command)
+    local model = client.get_model_display()
 
     vim.ui.input({ prompt = "Send to " .. model .. "? [Message/ESC to cancel]: " }, function(input)
       if input then
-        local packet = string.format('<selection command="%s">\n%s\n</selection>%s', cmd, output, input)
-        require("rummy.client").send("test", { prompt = packet })
+        local packet = string.format('<selection command="%s" type="output">\n%s\n</selection>%s', M._test_command, output, input)
+        client.send("act", {
+          prompt = packet,
+          projectBufferFiles = client.get_project_buffer_files(),
+          runId = client.get_current_run_id(),
+        })
       end
     end)
-  end, { nargs = "?", range = true })
+  end, { nargs = "?" })
+
+  vim.api.nvim_create_user_command("RummyTestAuto", function()
+    local client = require("rummy.client")
+
+    if not M._test_command then
+      vim.notify("Rummy: No test command set. Use :RummyTest <command>", vim.log.levels.WARN)
+      return
+    end
+
+    local output = vim.fn.system(M._test_command)
+    local packet = string.format('<selection command="%s" type="output">\n%s\n</selection>', M._test_command, output)
+    client.send("act", {
+      prompt = packet,
+      projectBufferFiles = client.get_project_buffer_files(),
+      runId = client.get_current_run_id(),
+    })
+    vim.notify("Rummy: Test results sent to " .. client.get_model_display())
+  end, {})
 
   vim.api.nvim_create_user_command("RummyPing", function()
     require("rummy.client").send("ping", {})
   end, {})
 
-  vim.api.nvim_create_user_command("RummyModel", function()
+  vim.api.nvim_create_user_command("RummyModel", function(opts)
     local client = require("rummy.client")
+
+    local function select_model(model_val, display)
+      client.set_selected_model(model_val)
+      vim.notify("Rummy: Next request will start a new run with " .. display)
+    end
+
+    if opts.args ~= "" then
+      select_model(opts.args, opts.args)
+      return
+    end
+
     local models = client.get_available_models()
 
     if #models == 0 then
@@ -313,12 +342,10 @@ M.setup = function()
       prompt = "Select Rummy Model:",
     }, function(choice)
       if choice then
-        local model_val = label_to_val[choice]
-        client.send("setModel", { model = model_val })
-        vim.notify("Rummy: Model set to " .. choice)
+        select_model(label_to_val[choice], choice)
       end
     end)
-  end, {})
+  end, { nargs = "?" })
 
   vim.api.nvim_create_user_command("RummyFiles", function()
     require("rummy.client").send("getFiles", {})
@@ -385,16 +412,18 @@ M.setup = function()
 
   -- Session Management
   vim.api.nvim_create_user_command("RummyClear", function()
-    require("rummy.client").send("clear", {})
+    local client = require("rummy.client")
+    local storage = require("rummy.storage")
+    local rid = client.get_current_run_id()
+    if rid then
+      local label = storage.get_label(rid)
+      if label then storage.delete_label(label) end
+    end
+    client.send("clear", {})
   end, {})
 
   vim.api.nvim_create_user_command("RummyStop", function()
     require("rummy.client").send("stop", {})
-  end, {})
-
-  -- Roadmap & Meta
-  vim.api.nvim_create_user_command("RummyNextTask", function()
-    require("rummy.client").send("next_task", {})
   end, {})
 
   -- Context management via Pattern-based Actions
@@ -483,12 +512,19 @@ M.setup = function()
           ignore = "RummyIgnore",
           drop = "RummyDrop",
           test = "RummyTest",
+          testAuto = "RummyTestAuto",
           status = "RummyStatus",
           persona = "RummyPersona",
           name = "RummyName",
           runs = "RummyRuns",
           rename = "RummyRename",
           delete = "RummyDelete",
+          clear = "RummyClear",
+          stop = "RummyStop",
+          accept = "RummyAccept",
+          reject = "RummyReject",
+          next = "RummyNext",
+          prev = "RummyPrev",
         }
         local cmd_name = mapping[sub] or ("Rummy" .. sub:sub(1, 1):upper() .. sub:sub(2))
         local ok, err = pcall(vim.cmd, range_prefix .. cmd_name .. " " .. sub_args)

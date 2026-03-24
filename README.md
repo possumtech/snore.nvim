@@ -50,6 +50,8 @@ require("rummy").apply_default_keymaps()
 | `:RummyRuns` | `:AI/runs` | List/switch labeled runs |
 | `:RummyRename <old> <new>` | `:AI/rename` | Rename a run label |
 | `:RummyDelete <label>` | `:AI/delete` | Delete a run label |
+| `:RummyTest [cmd]` | `:AI/test` | Set test command (with args) or run saved test (no args) |
+| `:RummyTestAuto` | `:AI/testAuto` | Run saved test and auto-send results to model |
 
 ### Prefix Modifiers
 
@@ -82,6 +84,8 @@ Double the prefix for a new session, triple for no context, quadruple to fork:
 | n | `<leader>an` | Reject Diff |
 | n | `<leader>a]` | Next Diff |
 | n | `<leader>a[` | Prev Diff |
+| n | `<leader>at` | Set/Run Test |
+| n | `<leader>aT` | Auto-Send Test Results |
 | v | `<leader>a?` | Ask with Selection |
 | v | `<leader>a:` | Act with Selection |
 | v | `<leader>a!` | Run with Selection |

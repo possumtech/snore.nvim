@@ -32,9 +32,9 @@ M.setup = function()
   map_if_empty("n", "<leader>a]", ":RummyNext<CR>", "Rummy: Next Diff")
   map_if_empty("n", "<leader>a[", ":RummyPrev<CR>", "Rummy: Prev Diff")
 
-  map_if_empty("n", "<leader>at", ":AI/tree<CR>", "Rummy: Context Tree")
-  map_if_empty("n", "<leader>aT", ":AI/Tree<CR>", "Rummy: Full Context")
-  map_if_empty("n", "<leader>aN", ":RummyNextTask<CR>", "Rummy: Perform Next Task")
+  -- Test
+  map_if_empty("n", "<leader>at", ":RummyTest ", "Rummy: Set/Run Test")
+  map_if_empty("n", "<leader>aT", ":RummyTestAuto<CR>", "Rummy: Auto-Send Test Results")
 
   -- Visual mode mappings
   map_if_empty("v", "<leader>a?", ":<C-U>AI? ", "Rummy: Ask Mode (Selection)")
