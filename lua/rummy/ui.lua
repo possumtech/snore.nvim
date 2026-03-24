@@ -17,6 +17,7 @@ local function setup_highlights()
   vim.api.nvim_set_hl(0, "RummyBlock_ASK", { bg = "#002200" })
   vim.api.nvim_set_hl(0, "RummyBlock_ACT", { bg = "#002200" })
   vim.api.nvim_set_hl(0, "RummyBlock_CONTENT", { bg = "#220022" })
+  vim.api.nvim_set_hl(0, "RummyBlock_SUMMARY", { bg = "#000033" })
   vim.api.nvim_set_hl(0, "RummyBlock_REASONING", { bg = "#331100" })
   vim.api.nvim_set_hl(0, "RummyBlock_USAGE", { bg = "#330000" })
   vim.api.nvim_set_hl(0, "RummyBlock_CONTEXT", { bg = "#111111" })
@@ -64,16 +65,17 @@ end
 M.render_json_turn = function(run_id, data)
   if is_empty(data) then return end
   local assistant = type(data.assistant) == "table" and data.assistant or {}
+  local sequence = data.sequence or data.turn
 
   local turn = {
-    id = run_id .. "-" .. tostring(data.sequence or data.turn or os.time()),
-    display_id = data.sequence or data.turn,
+    id = run_id .. "-" .. tostring(sequence ~= nil and sequence or os.time()),
+    display_id = sequence,
     run_id = run_id,
     system = data.system,
     request = data.user,
     request_method = data.method,
     content = assistant.content,
-    reasoning_content = assistant.reasoning,
+    reasoning_content = assistant.reasoning_content or assistant.reasoning,
     remark = data.remark or assistant.remark,
     summary = data.summary or assistant.summary,
     usage = data.usage or assistant.usage,
@@ -132,14 +134,14 @@ M.render_turn = function(turn)
     { t = "REASONING", c = turn.reasoning_content, g = "RummyBlock_REASONING", wrap = false, open = false },
     { t = "CONTENT", c = turn.content, g = "RummyBlock_CONTENT", wrap = false, open = false },
     { t = "REMARK", c = turn.remark, g = "RummyBlock_REASONING", wrap = false, open = false },
-    { t = "SUMMARY", c = turn.summary, g = "RummyBlock_CONTENT", wrap = false, open = true },
+    { t = "SUMMARY", c = turn.summary, g = "RummyBlock_SUMMARY", wrap = false, open = true },
     { t = "COMMANDS", c = turn.commands, g = "RummyBlock_COMMANDS", wrap = true, open = false },
     { t = "USAGE", c = turn.usage, g = "RummyBlock_USAGE", wrap = true, open = false },
   }
 
   for _, s in ipairs(sections) do
     local block_content = {}
-    if not is_empty(s.c) then
+    if s.c ~= nil and s.c ~= vim.NIL then
       local text = type(s.c) == "table" and vim.inspect(s.c) or tostring(s.c)
       if s.wrap then
         table.insert(block_content, "```json")
@@ -278,10 +280,11 @@ M.toggle = function()
   end
   ensure_buffer()
   local width, height = math.floor(vim.o.columns * 0.8), math.floor(vim.o.lines * 0.8)
+  local display = client.get_model_display()
   win_id = vim.api.nvim_open_win(bufnr, true, {
     relative = "editor", width = width, height = height,
     row = math.floor((vim.o.lines - height) / 2), col = math.floor((vim.o.columns - width) / 2),
-    style = "minimal", border = "rounded", title = " Rummy ", title_pos = "center",
+    style = "minimal", border = "rounded", title = " " .. tostring(display) .. " ", title_pos = "center",
   })
   vim.api.nvim_set_option_value("foldmethod", "expr", { win = win_id })
   vim.api.nvim_set_option_value("foldexpr", "v:lua.RummyFoldExpr(v:lnum)", { win = win_id })

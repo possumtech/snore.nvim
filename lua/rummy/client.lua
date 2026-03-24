@@ -7,8 +7,18 @@ local pending_queue = {}
 local last_requests = {} 
 local project_path = nil
 local model_display = "Rummy"
+local current_run_id = nil
 
-M.get_model_display = function() return model_display end
+M.get_model_display = function() 
+  if current_run_id then
+    local label = require("rummy.storage").get_label(current_run_id)
+    if label then return label end
+  end
+  return model_display 
+end
+
+M.set_current_run_id = function(rid) current_run_id = rid end
+M.get_current_run_id = function() return current_run_id end
 
 M.is_project_file = function(path)
   if not project_path then return false end
@@ -52,8 +62,11 @@ local function start_background_job()
             local method = tostring(req_meta.method):upper()
             
             if method == "INIT" then
-              local display = result.model_display or result.modelDisplay or result.model
-              if display then model_display = display end
+              local model_info = (type(result.model) == "table") and result.model or {}
+              local display = model_info.alias or model_info.actual or result.model_display or result.modelDisplay or result.model
+              if display and display ~= vim.NIL and display ~= "" then
+                model_display = tostring(display)
+              end
             else
               -- ask/act RPC results are now lightweight status objects.
               if result.status then
@@ -71,7 +84,30 @@ local function start_background_job()
             local params = payload.params or {}
             if method == "run/step/completed" then
               clear_status()
+              local old_run_id = current_run_id
+              if params.runId then current_run_id = params.runId end
               if params.turn then
+                local turn = params.turn
+                local model_info = (type(params.model) == "table" and params.model) or (type(turn.model) == "table" and turn.model) or {}
+                local display = model_info.alias or model_info.actual or params.model_display or params.modelDisplay or params.model or turn.model
+                if display and display ~= vim.NIL and display ~= "" then
+                  model_display = tostring(display)
+                end
+
+                -- Auto-labeling logic
+                local storage = require("rummy.storage")
+                if not storage.get_label(current_run_id) then
+                  local req_meta = last_requests[payload.id] or {}
+                  local is_fork = req_meta.params and req_meta.params.fork
+                  local label = storage.generate_auto_label(model_display, is_fork, old_run_id)
+                  storage.set_label(current_run_id, label)
+                end
+
+                local assistant = turn.assistant or {}
+                local summary = assistant.summary
+                if summary and summary ~= vim.NIL and summary ~= "" then
+                  vim.api.nvim_echo({{ model_display .. ": " .. tostring(summary), "None" }}, false, {})
+                end
                 require("rummy.ui").render_json_turn(params.runId, params.turn)
               end
             elseif method == "run/step/user_prompt" then
@@ -80,8 +116,11 @@ local function start_background_job()
               end)
             elseif method == "run/progress" then
               -- Update status bar or temporary UI
-              local display = params.model_display or params.modelDisplay or params.model
-              if display then model_display = display end
+              local model_info = (type(params.model) == "table") and params.model or {}
+              local display = model_info.alias or model_info.actual or params.model_display or params.modelDisplay or params.model
+              if display and display ~= vim.NIL and display ~= "" then
+                model_display = tostring(display)
+              end
               vim.schedule(function()
                 vim.api.nvim_echo({{ model_display .. ": " .. tostring(params.status or "Thinking..."), "None" }}, false, {})
               end)
