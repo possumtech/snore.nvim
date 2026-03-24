@@ -305,6 +305,11 @@ M.setup = function()
     require("rummy.client").send("ping", {})
   end, {})
 
+  vim.api.nvim_create_user_command("RummyDiscover", function()
+    require("rummy.client").send("discover", {})
+    vim.notify("Rummy: Discover sent — check /tmp/rummy_client.log for results")
+  end, {})
+
   vim.api.nvim_create_user_command("RummyModel", function(opts)
     local client = require("rummy.client")
 
@@ -376,6 +381,15 @@ M.setup = function()
 
   vim.api.nvim_create_user_command("RummyPrev", function()
     require("rummy.diff").prev()
+  end, {})
+
+  vim.api.nvim_create_user_command("RummyAbort", function()
+    require("rummy.diff").abort()
+  end, {})
+
+  vim.api.nvim_create_user_command("RummyYolo", function()
+    local diff = require("rummy.diff")
+    diff.set_yolo(not diff.is_yolo())
   end, {})
 
   vim.api.nvim_create_user_command("RummyPersona", function()
@@ -505,6 +519,7 @@ M.setup = function()
         local mapping = {
           init = "RummyInit",
           ping = "RummyPing",
+          discover = "RummyDiscover",
           model = "RummyModel",
           files = "RummyFiles",
           active = "RummyActive",
@@ -525,6 +540,8 @@ M.setup = function()
           reject = "RummyReject",
           next = "RummyNext",
           prev = "RummyPrev",
+          abort = "RummyAbort",
+          yolo = "RummyYolo",
         }
         local cmd_name = mapping[sub] or ("Rummy" .. sub:sub(1, 1):upper() .. sub:sub(2))
         local ok, err = pcall(vim.cmd, range_prefix .. cmd_name .. " " .. sub_args)

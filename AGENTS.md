@@ -17,25 +17,37 @@
 - [x] History modal with markdown rendering, atomic turn replacement, folding
 - [x] Run labeling: name, rename, delete, list/switch, auto-label on first completion
 - [x] Label persistence via `stdpath("data")/rummy_labels.json`
-- [x] Diff management: accept, reject, next, prev (via notification RPCs)
 - [x] Context visibility: active, readOnly, ignore, drop (per file/pattern)
 - [x] Persona selection from `~/.rummy/personas/*.md`
 - [x] Model list caching from INIT and GETMODELS responses
-- [x] Model picker (`RummyModel` / `AI/model`)
+- [x] Model picker (`RummyModel` / `AI/model`) with optional direct name arg
+- [x] Model selection creates new run: stored choice consumed on next ask/act as `model` + `reset=true`
 - [x] Background process isolation (headless nvim + WebSocket bridge)
 - [x] `RummyClear` deletes current run's label from storage
-- [x] All AI/ subcommand routes explicitly mapped (clear, stop, accept, reject, next, prev, testAuto)
-- [x] `context.lua` dead module removed — commands send `activate`/`readOnly`/`ignore`/`drop` directly
-- [x] `RummyNextTask` command and `<leader>aN` keymap removed
+- [x] All AI/ subcommand routes explicitly mapped
 - [x] `RummyTest` redesigned: set command with args, run without args, prompt before send
-- [x] `RummyTestAuto` added: auto-run + auto-send results (ralph lite)
-- [x] `<leader>at` → set/run test, `<leader>aT` → auto-send test results
-- [x] Model selection creates new run: `RummyModel [name]` stores choice, next ask/act sends `model` + `reset=true`
-- [x] `setModel` RPC removed — model is a property of the run, not a session variable
+- [x] `RummyTestAuto` added: auto-run + auto-send results
+- [x] RPC logging: client.lua → `/tmp/rummy_client.log`, background_client.lua → `/tmp/rummy_background.log`
+- [x] `demo.sh` wipes logs on start for clean runs
+- [x] `user_prompt` handler works: `vim.ui.input` → sends `run/step/response` back
+- [x] `run/progress` handler works: echoes model + status to cmdline
+- [x] Finding resolution protocol: `editor/diff` → `diff.push` → vim diff split → `run/resolve`
+- [x] `patch.lua`: udiff parser and applicator
+- [x] Yolo mode: `RummyYolo` / `AI/yolo` toggles auto-accept
+- [x] `RummyAbort` / `AI/abort` → sends `run/abort` to discard all unresolved findings
+- [x] `RummyDiscover` / `AI/discover` → fetches and logs server capabilities
+- [x] Act response handling: detects `status: "proposed"` with findings count
+- [x] `editor/diff` payloads confirmed: `{ findingId, type, file, patch, error, warning, runId }`
 
-### In Progress
+### FIXME
 
-- [ ] Fix 2 failing `visual_protocol_spec.lua` tests (Run mode selection — pre-existing)
+- [ ] **FIXME: `patch` format varies by type.** `type: "create"` sends full file content. `type: "edit"` sends SEARCH/REPLACE block (not standard udiff). `diff.lua` currently assumes udiff for everything — needs to handle create (write content directly) and edit (parse SEARCH/REPLACE or udiff) separately.
+- [ ] **FIXME: Context commands are fire-and-forget.** No confirmation feedback from server.
+- [ ] **FIXME: 2 pre-existing visual_protocol_spec.lua test failures** (Run mode selection capture returns nil).
+- [ ] **FIXME: Phantom RPCs.** Plugin sends `clear`, `stop` which aren't in discover.
+- [ ] **FIXME: Server methods not implemented.** `startRun`, `systemPrompt`, `skill/add`, `skill/remove` exist but plugin doesn't use them.
+- [ ] **FIXME: Turn fields not rendered.** `errors`, `warnings`, `infos`, `assistant.todo`, `assistant.known`, `assistant.unknown` from server turns are silently dropped.
+- [ ] **FIXME: `temperature` param.** Server accepts `temperature` on ask/act but plugin never passes it.
 
 ### Decided Against
 
@@ -45,7 +57,8 @@
 - ~~setModel RPC~~ — model selection creates a new run instead
 - ~~RummyTree / RummyFullTree~~ — replaced by RummyTest / RummyTestAuto
 - ~~context.lua module~~ — dead code, commands.lua sends RPC directly
+- ~~diff/accept, diff/reject RPCs~~ — replaced by `run/resolve` and `run/abort`
 
 ### Open Questions
 
-- Storage pruning: consider reconciliation on init via server's discover endpoint (tasks → todo migration)
+- Storage pruning: consider reconciliation on init via server's discover endpoint

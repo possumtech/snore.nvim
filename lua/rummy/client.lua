@@ -1,5 +1,16 @@
 local M = {}
 local Job = require("plenary.job")
+
+local log_path = "/tmp/rummy_client.log"
+local log_file = nil
+local function log(msg)
+  if not log_file then log_file = io.open(log_path, "a") end
+  if log_file then
+    log_file:write(os.date("%Y-%m-%d %H:%M:%S ") .. msg .. "\n")
+    log_file:flush()
+  end
+end
+
 local background_job = nil
 local is_initialized = false
 local init_pending = false
@@ -57,6 +68,7 @@ local function start_background_job()
     env = vim.tbl_extend("force", vim.fn.environ(), { LUA_PATH = package.path, LUA_CPATH = package.cpath }),
     on_stdout = function(_, line)
       if not line or line == "" then return end
+      log("RECV: " .. line)
       local ok, payload = pcall(vim.json.decode, line)
       if ok and payload and payload.jsonrpc == "2.0" then
         if payload.id then
@@ -70,6 +82,7 @@ local function start_background_job()
           if req_meta and result then
             local method = tostring(req_meta.method):upper()
             
+            log("DISPATCH response: method=" .. method .. " id=" .. tostring(payload.id))
             if method == "INIT" then
               local model_info = (type(result.model) == "table") and result.model or {}
               local display = model_info.alias or model_info.actual or result.model_display or result.modelDisplay or result.model
@@ -83,12 +96,20 @@ local function start_background_job()
               end
             elseif method == "GETMODELS" then
               available_models = result
+            elseif method == "DISCOVER" then
+              log("DISCOVER: " .. vim.json.encode(result))
             else
-              -- ask/act RPC results are now lightweight status objects.
+              -- ask/act RPC results
               if result.status then
-                local turn_id = result.turn or result.sequence or payload.id
-                local log_msg = string.format("%s: %s (Turn %s)", model_display, result.status, tostring(turn_id))
-                if result.status == "error" then
+                log("STATUS: " .. tostring(result.status) .. " proposed=" .. tostring(result.proposed and #result.proposed or 0))
+                if result.status == "proposed" and result.proposed then
+                  vim.schedule(function()
+                    local n = #result.proposed
+                    vim.notify(string.format("%s: %d finding%s to resolve", model_display, n, n == 1 and "" or "s"))
+                  end)
+                elseif result.status == "error" then
+                  local turn_id = result.turn or result.sequence or payload.id
+                  local log_msg = string.format("%s: %s (Turn %s)", model_display, result.status, tostring(turn_id))
                   vim.schedule(function() vim.notify(log_msg, vim.log.levels.ERROR) end)
                 end
               end
@@ -98,6 +119,7 @@ local function start_background_job()
           vim.schedule(function()
             local method = payload.method
             local params = payload.params or {}
+            log("DISPATCH notification: method=" .. method)
             if method == "run/step/completed" then
               clear_status()
               local old_run_id = current_run_id
@@ -145,11 +167,13 @@ local function start_background_job()
             elseif method == "ui/notify" then
               vim.notify(M.get_model_display() .. ": " .. tostring(params.text), params.level)
             elseif method == "editor/diff" then
-              require("rummy.ui").render_diff(params)
+              log("DIFF: " .. vim.json.encode(params))
+              require("rummy.diff").push(params)
             end
           end)
         end
         if payload.error then
+          log("ERROR: " .. tostring(payload.error.message))
           vim.schedule(function()
             if tostring(payload.error.message):match("Connection") then
               init_pending = false
@@ -220,6 +244,7 @@ M.send = function(method, params, is_notification)
     last_requests[id] = { method = method:upper(), prompt = params.prompt }
   end
   local json = vim.json.encode(request)
+  log("SEND: " .. json)
   if not is_initialized and method ~= "init" then
     table.insert(pending_queue, json)
     M.init_project()

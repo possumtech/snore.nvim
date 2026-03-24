@@ -18,8 +18,18 @@ rummy.nvim is a thin Neovim client for the Rummy agent service. All AI logic liv
 | `storage.lua` | Label↔RunId persistence. JSON file at `stdpath("data")/rummy_labels.json`. |
 | `selection.lua` | Visual selection capture. Outputs `<selection>` XML envelope. |
 | `keymaps.lua` | Polite default keybindings. Only applied on explicit `apply_default_keymaps()`. |
-| `diff.lua` | Diff accept/reject/navigate. Thin wrapper over `client.send_async()` notifications. |
+| `diff.lua` | Finding resolution engine. Receives `editor/diff` notifications, presents vim diff splits, applies udiff patches, sends `run/resolve`. Supports yolo (auto-accept) mode. |
+| `patch.lua` | Unified diff parser and applicator. Parses `@@ -a,b +c,d @@` hunks, applies to file content. |
 | `events.lua` | Reserved stub. Empty `setup()`. |
+
+### Logging
+
+| Log file | Source | Content |
+|---|---|---|
+| `/tmp/rummy_client.log` | `client.lua` | All SEND/RECV JSON-RPC, dispatch decisions, errors |
+| `/tmp/rummy_background.log` | `background_client.lua` | WebSocket connect/handshake, frame send/recv, stdin forwarding |
+
+`demo.sh` wipes both logs on start for clean runs.
 
 ---
 
@@ -196,39 +206,49 @@ Client (client.lua) → JSON-RPC over stdin/stdout → Background process (backg
 { "jsonrpc": "2.0", "id": "...", "result": { ... } }
 ```
 
-### Client → Server Methods
+### Client → Server Methods (from `discover`)
 
-| Method | Type | Params | Sent by |
+| Method | Params | Sent by | Status |
 |---|---|---|---|
-| `init` | request | `projectPath`, `projectName`, `clientId`, `projectBufferFiles` | `RummyInit` / auto on first send |
-| `ask` | request | `prompt`, `projectBufferFiles`, `runId?`, `noContext?`, `reset?`, `fork?`, `model?` | `RummyAsk` and variants. `model` + `reset` sent when a model was selected via `RummyModel`. |
-| `act` | request | same as ask | `RummyAct`, `RummyRun`, `RummyTest`, `RummyTestAuto` |
-| `clear` | request | — | `RummyClear` |
-| `stop` | request | — | `RummyStop` |
-| `ping` | request | — | `RummyPing` |
-| `getModels` | request | — | `RummyModel` (when cache empty) |
-| `getFiles` | request | — | `RummyFiles` |
-| `fileStatus` | request | `path` | `RummyStatus` |
-| `persona` | request | `text` | `RummyPersona` |
-| `activate` | request | `pattern` | `RummyActive` |
-| `readOnly` | request | `pattern` | `RummyReadOnly` |
-| `ignore` | request | `pattern` | `RummyIgnore` |
-| `drop` | request | `pattern` | `RummyDrop` |
-| `diff/accept` | notification | — | `RummyAccept` |
-| `diff/reject` | notification | — | `RummyReject` |
-| `diff/next` | notification | — | `RummyNext` |
-| `diff/prev` | notification | — | `RummyPrev` |
+| `ping` | — | `RummyPing` | ✓ |
+| `init` | `projectPath`, `projectName`, `clientId`, `projectBufferFiles` | `RummyInit` / auto | ✓ |
+| `discover` | — | `RummyDiscover` | ✓ |
+| `getModels` | — | `RummyModel` (when cache empty) | ✓ |
+| `getFiles` | — | `RummyFiles` | ✓ |
+| `fileStatus` | `path` | `RummyStatus` | ✓ |
+| `activate` | `pattern` (glob) | `RummyActive` | ✓ |
+| `readOnly` | `pattern` (glob) | `RummyReadOnly` | ✓ |
+| `ignore` | `pattern` (glob) | `RummyIgnore` | ✓ |
+| `drop` | `pattern` (glob) | `RummyDrop` | ✓ |
+| `ask` | `prompt`, `model?`, `runId?`, `projectBufferFiles`, `temperature?` | `RummyAsk` and variants | ✓ (`temperature` not wired) |
+| `act` | same as ask | `RummyAct`, `RummyRun`, `RummyTest`, `RummyTestAuto` | ✓ |
+| `startRun` | `model?`, `projectBufferFiles` | — | **Not implemented** |
+| `run/resolve` | `runId`, `resolution: { category, id, action }` | `RummyAccept` / `RummyReject` | ✓ |
+| `run/abort` | `runId` | `diff.abort()` | ✓ |
+| `systemPrompt` | `text` | — | **Not implemented** |
+| `persona` | `text` | `RummyPersona` | ✓ |
+| `skill/add` | `name` | — | **Not implemented** |
+| `skill/remove` | `name` | — | **Not implemented** |
 
-### Server → Client Methods
+**Phantom RPCs** (plugin sends, server doesn't advertise): `clear`, `stop`. These may still work server-side but aren't in the discover contract.
 
-| Method | Params | Handler |
-|---|---|---|
-| `run/step/completed` | `runId`, `turn`, `model` | Updates `current_run_id`, auto-labels run, renders turn in UI |
-| `run/step/user_prompt` | `runId`, `default` | Prompts user via `vim.ui.input`, sends `run/step/response` back |
-| `run/progress` | `status`, `model` | Updates status echo in cmdline |
-| `ui/render` | `text`, `append` | Renders text in history modal |
-| `ui/notify` | `text`, `level` | Sends `vim.notify` |
-| `editor/diff` | diff params | Renders diff as synthetic turn |
+### Server → Client Notifications (from `discover`)
+
+| Method | Description | Handler | Status |
+|---|---|---|---|
+| `run/step/completed` | Turn finished. Structured turn object. | Updates run ID, auto-labels, renders turn | ✓ |
+| `run/progress` | Agent status and intermediate updates. | Echoes to cmdline | ✓ |
+| `ui/render` | Streaming output fragments. | Renders in history modal | ✓ |
+| `ui/notify` | Toast notifications (text + level). | `vim.notify` | ✓ |
+| `editor/diff` | `findingId`, `type`, `file`, `patch` (udiff). One per proposed edit, arrives during turn. | Queues finding, opens vim diff split (or auto-applies in yolo mode) | ✓ |
+
+**Not in discover but handled**: `run/step/user_prompt` — prompts user via `vim.ui.input`, sends `run/step/response` back.
+
+### Turn Object Schema (from live capture)
+
+Top-level fields: `sequence`, `system`, `user`, `context`, `errors`, `warnings`, `infos`, `files`, `assistant`, `usage`, `model`
+
+Assistant fields: `content`, `reasoning_content`, `todo`, `next_todo`, `known`, `unknown`, `summary`
 
 ### Response Dispatch (by original request method)
 
@@ -236,7 +256,63 @@ Client (client.lua) → JSON-RPC over stdin/stdout → Background process (backg
 |---|---|
 | `INIT` | Extracts `model.alias`/`model.actual` for display. Extracts `availableModels` or `models` into cache. |
 | `GETMODELS` | Stores `result` directly as available models cache. |
-| Others | Reads `result.status` for lightweight status logging. |
+| Others | Reads `result.status`. `"proposed"` status means findings need resolution; `result.proposed` array lists them. |
+
+---
+
+## Finding Resolution Protocol
+
+The server does not touch files or execute commands. The client is the execution engine.
+
+### Lifecycle
+
+1. Client sends `act` request
+2. Model proposes edits/commands via `<edit>`, `<create>`, `<delete>`, `<run>` tags
+3. Server parses these into findings and sends `editor/diff` notifications to the client — one per finding, during the turn
+4. The `act` RPC response returns with `status: "proposed"` and the full `proposed` array
+5. Run is paused until all findings are resolved
+6. Client presents each finding (vim diff split) or auto-applies (yolo mode)
+7. Client sends `run/resolve` for each finding:
+```json
+{ "runId": "...", "resolution": { "category": "diff", "id": <findingId>, "action": "accepted" } }
+```
+8. `action` values: `"accepted"`, `"rejected"`, `"modified"`. For commands: also include `output` and `isError`.
+9. After last finding is resolved, server auto-resumes the run and may produce more turns
+
+### `editor/diff` Notification Payload
+
+```json
+{ "findingId": 1, "type": "edit", "file": "src/main.js", "patch": "--- a/src/main.js\n+++ b/src/main.js\n@@ -1,3 +1,3 @@\n..." }
+```
+
+### Client-Side Patch Application (diff.lua)
+
+**Interactive mode** (default):
+1. Parse udiff via `patch.lua`
+2. Read original file, compute proposed content
+3. Open original in buffer, create scratch buffer with proposed content
+4. `diffthis` on both in a vertical split
+5. User accepts (`<leader>ay`) → write proposed content to file, send `run/resolve` accepted
+6. User rejects (`<leader>an`) → close split, send `run/resolve` rejected
+
+**Yolo mode** (`AI/yolo` to toggle):
+1. Parse and apply udiff immediately via `patch.lua`
+2. Write to file, reload buffer
+3. Send `run/resolve` accepted automatically
+
+### Notification Ordering
+
+```
+act request sent
+  → editor/diff (finding 1)
+  → editor/diff (finding 2)
+  → ...
+act RPC response (status: "proposed", proposed: [...])
+  ← run/resolve (finding 1)
+  ← run/resolve (finding 2)
+  → run auto-resumes
+  → run/step/completed
+```
 
 ---
 
