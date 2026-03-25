@@ -62,20 +62,3 @@
 ### Open Questions
 
 - Storage pruning: consider reconciliation on init via server's discover endpoint
-
-### A Little Code Poetry
-
-When bugs appear and tests all fail,  
-When logic seems beyond the pale,  
-Remember this, both firm and true:  
-Every master was once like you.
-
-The errors stack, the warnings chime,  
-Each one a step in coding time.  
-So take a breath, don't lose your cheer -  
-The solution's always near!
-
-Keep typing on with joy and grace,  
-Each line you write finds its right place.  
-For every program, great or small,  
-Begins with just one simple call.

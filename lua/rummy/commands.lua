@@ -1,4 +1,5 @@
 local M = {}
+M._active_skills = {}
 
 local function wrap_with_selection(prompt, opts)
   local mode = vim.fn.mode()
@@ -425,6 +426,75 @@ M.setup = function()
     end)
   end, {})
 
+  vim.api.nvim_create_user_command("RummySkill", function(opts)
+    local cfg = require("rummy.config")
+    local client = require("rummy.client")
+    local skill_dir = cfg.get("skill_dir")
+
+    -- Direct add/remove by name
+    if opts.args ~= "" then
+      local action, name = opts.args:match("^([+-])(.+)$")
+      if action and name then
+        local path = skill_dir .. "/" .. name .. ".md"
+        if action == "+" then
+          if vim.fn.filereadable(path) == 0 then
+            vim.notify("Rummy: Skill file not found: " .. path, vim.log.levels.ERROR)
+            return
+          end
+          local content = table.concat(vim.fn.readfile(path), "\n")
+          client.send("skill/add", { name = name, text = content })
+          M._active_skills[name] = true
+          vim.notify("Rummy: Skill added '" .. name .. "'")
+        else
+          client.send("skill/remove", { name = name })
+          M._active_skills[name] = nil
+          vim.notify("Rummy: Skill removed '" .. name .. "'")
+        end
+        return
+      end
+    end
+
+    -- Picker: toggle skills on/off
+    if vim.fn.isdirectory(skill_dir) == 0 then
+      vim.notify("Rummy: Skill directory not found at " .. skill_dir, vim.log.levels.ERROR)
+      return
+    end
+
+    local files = vim.fn.globpath(skill_dir, "*.md", false, true)
+    if #files == 0 then
+      vim.notify("Rummy: No skill files (.md) found in " .. skill_dir, vim.log.levels.WARN)
+      return
+    end
+
+    local names = {}
+    local name_to_path = {}
+    for _, f in ipairs(files) do
+      local name = vim.fn.fnamemodify(f, ":t:r")
+      table.insert(names, name)
+      name_to_path[name] = f
+    end
+
+    vim.ui.select(names, {
+      prompt = "Toggle Rummy Skill:",
+      format_item = function(name)
+        local active = M._active_skills[name] and "[+]" or "[ ]"
+        return active .. " " .. name
+      end,
+    }, function(choice)
+      if not choice then return end
+      if M._active_skills[choice] then
+        client.send("skill/remove", { name = choice })
+        M._active_skills[choice] = nil
+        vim.notify("Rummy: Skill removed '" .. choice .. "'")
+      else
+        local content = table.concat(vim.fn.readfile(name_to_path[choice]), "\n")
+        client.send("skill/add", { name = choice, text = content })
+        M._active_skills[choice] = true
+        vim.notify("Rummy: Skill added '" .. choice .. "'")
+      end
+    end)
+  end, { nargs = "?" })
+
   -- Session Management (client-side only — no phantom RPCs)
   vim.api.nvim_create_user_command("RummyClear", function()
     local client = require("rummy.client")
@@ -534,6 +604,7 @@ M.setup = function()
           testAuto = "RummyTestAuto",
           status = "RummyStatus",
           persona = "RummyPersona",
+          skill = "RummySkill",
           name = "RummyName",
           runs = "RummyRuns",
           rename = "RummyRename",

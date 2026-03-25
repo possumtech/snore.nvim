@@ -6,6 +6,7 @@ local defaults = {
   log_path = "/tmp/rummy_client.log",
   background_log_path = "/tmp/rummy_background.log",
   persona_dir = vim.fn.expand("~/.rummy/personas"),
+  skill_dir = vim.fn.expand("~/.rummy/skills"),
 }
 
 local config = vim.deepcopy(defaults)
