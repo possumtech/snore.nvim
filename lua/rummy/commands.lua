@@ -1,5 +1,4 @@
 local M = {}
-M._active_skills = {}
 
 local function wrap_with_selection(prompt, opts)
   local mode = vim.fn.mode()
@@ -19,46 +18,11 @@ local function wrap_with_selection(prompt, opts)
   return prompt
 end
 
-M.ask = function(opts)
-  local args = opts.args
+local function build_request_params(opts)
   local client = require("rummy.client")
   local params = {
-    prompt = wrap_with_selection(args, opts),
-    projectBufferFiles = client.get_project_buffer_files()
-  }
-  
-  if opts.bang then
-    params.noContext = true
-    params.projectBufferFiles = {}
-  end
-  
-  if opts.reset then 
-    params.reset = true 
-  elseif opts.noContext then 
-    params.noContext = true 
-    params.projectBufferFiles = {}
-  else
-    -- Standard or Fork both need the base runId to continue/branch from
-    params.runId = client.get_current_run_id()
-  end
-
-  if opts.fork then params.fork = true end
-
-  local model = client.consume_selected_model()
-  if model then
-    params.model = model
-    params.reset = true
-  end
-
-  client.send("ask", params)
-end
-
-M.act = function(opts)
-  local args = opts.args
-  local client = require("rummy.client")
-  local params = {
-    prompt = wrap_with_selection(args, opts),
-    projectBufferFiles = client.get_project_buffer_files()
+    prompt = wrap_with_selection(opts.args, opts),
+    projectBufferFiles = client.get_project_buffer_files(),
   }
 
   if opts.bang then
@@ -83,7 +47,41 @@ M.act = function(opts)
     params.reset = true
   end
 
-  client.send("act", params)
+  return params
+end
+
+local function list_md_files(dir)
+  if vim.fn.isdirectory(dir) == 0 then
+    vim.notify("Rummy: Directory not found at " .. dir, vim.log.levels.ERROR)
+    return nil, nil
+  end
+  local files = vim.fn.globpath(dir, "*.md", false, true)
+  if #files == 0 then
+    vim.notify("Rummy: No .md files found in " .. dir, vim.log.levels.WARN)
+    return nil, nil
+  end
+  local names = {}
+  local name_to_path = {}
+  for _, f in ipairs(files) do
+    local name = vim.fn.fnamemodify(f, ":t:r")
+    table.insert(names, name)
+    name_to_path[name] = f
+  end
+  return names, name_to_path
+end
+
+local function read_md_file(name_to_path, name)
+  return table.concat(vim.fn.readfile(name_to_path[name]), "\n")
+end
+
+M.ask = function(opts)
+  local params = build_request_params(opts)
+  require("rummy.client").send("ask", params)
+end
+
+M.act = function(opts)
+  local params = build_request_params(opts)
+  require("rummy.client").send("act", params)
 end
 
 M.run = function(opts)
@@ -198,11 +196,11 @@ M.setup = function()
     end
     if opts.args == "" then
       local label = storage.get_label(rid)
-      vim.notify("Rummy: Active run is '" .. tostring(label or rid) .. "'")
+      vim.notify("Rummy: Active run is '" .. tostring(label or rid) .. "'", vim.log.levels.INFO)
     else
       storage.set_label(rid, opts.args)
       require("rummy.ui").update_title()
-      vim.notify("Rummy: Run " .. rid .. " labeled as '" .. opts.args .. "'")
+      vim.notify("Rummy: Run " .. rid .. " labeled as '" .. opts.args .. "'", vim.log.levels.INFO)
     end
   end, { nargs = "?" })
 
@@ -224,7 +222,7 @@ M.setup = function()
         local rid = storage.get_run_id(choice)
         client.set_current_run_id(rid)
         require("rummy.ui").show_run(rid)
-        vim.notify("Rummy: Switched to run '" .. choice .. "'")
+        vim.notify("Rummy: Switched to run '" .. choice .. "'", vim.log.levels.INFO)
       end
     end)
   end, {})
@@ -240,7 +238,7 @@ M.setup = function()
     if rid then
       storage.set_label(rid, new)
       require("rummy.ui").update_title()
-      vim.notify("Rummy: Renamed '" .. old .. "' to '" .. new .. "'")
+      vim.notify("Rummy: Renamed '" .. old .. "' to '" .. new .. "'", vim.log.levels.INFO)
     else
       vim.notify("Rummy: Label '" .. old .. "' not found", vim.log.levels.ERROR)
     end
@@ -250,7 +248,7 @@ M.setup = function()
     local storage = require("rummy.storage")
     if opts.args == "" then return end
     storage.delete_label(opts.args)
-    vim.notify("Rummy: Deleted label '" .. opts.args .. "'")
+    vim.notify("Rummy: Deleted label '" .. opts.args .. "'", vim.log.levels.INFO)
   end, { nargs = 1 })
 
   vim.api.nvim_create_user_command("RummyRun", M.run, { nargs = "*", range = true })
@@ -260,7 +258,7 @@ M.setup = function()
 
     if opts.args ~= "" then
       M._test_command = opts.args
-      vim.notify("Rummy: Test command set to '" .. opts.args .. "'")
+      vim.notify("Rummy: Test command set to '" .. opts.args .. "'", vim.log.levels.INFO)
       return
     end
 
@@ -299,7 +297,7 @@ M.setup = function()
       projectBufferFiles = client.get_project_buffer_files(),
       runId = client.get_current_run_id(),
     })
-    vim.notify("Rummy: Test results sent to " .. client.get_model_display())
+    vim.notify("Rummy: Test results sent to " .. client.get_model_display(), vim.log.levels.INFO)
   end, {})
 
   vim.api.nvim_create_user_command("RummyPing", function()
@@ -308,7 +306,7 @@ M.setup = function()
 
   vim.api.nvim_create_user_command("RummyDiscover", function()
     require("rummy.client").send("discover", {})
-    vim.notify("Rummy: Discover sent — check " .. require("rummy.config").get("log_path") .. " for results")
+    vim.notify("Rummy: Discover sent — check " .. require("rummy.config").get("log_path") .. " for results", vim.log.levels.INFO)
   end, {})
 
   vim.api.nvim_create_user_command("RummyModel", function(opts)
@@ -316,7 +314,7 @@ M.setup = function()
 
     local function select_model(model_val, display)
       client.set_selected_model(model_val)
-      vim.notify("Rummy: Next request will start a new run with " .. display)
+      vim.notify("Rummy: Next request will start a new run with " .. display, vim.log.levels.INFO)
     end
 
     if opts.args ~= "" then
@@ -395,34 +393,12 @@ M.setup = function()
   end, {})
 
   vim.api.nvim_create_user_command("RummyPersona", function()
-    local persona_dir = require("rummy.config").get("persona_dir")
-    if vim.fn.isdirectory(persona_dir) == 0 then
-      vim.notify("Rummy: Persona directory not found at " .. persona_dir, vim.log.levels.ERROR)
-      return
-    end
-
-    local files = vim.fn.globpath(persona_dir, "*.md", false, true)
-    if #files == 0 then
-      vim.notify("Rummy: No persona files (.md) found in " .. persona_dir, vim.log.levels.WARN)
-      return
-    end
-
-    local display_names = {}
-    local name_to_path = {}
-    for _, f in ipairs(files) do
-      local name = vim.fn.fnamemodify(f, ":t:r")
-      table.insert(display_names, name)
-      name_to_path[name] = f
-    end
-
-    vim.ui.select(display_names, { prompt = "Select Rummy Persona:" }, function(choice)
+    local names, name_to_path = list_md_files(require("rummy.config").get("persona_dir"))
+    if not names then return end
+    vim.ui.select(names, { prompt = "Select Rummy Persona:" }, function(choice)
       if not choice then return end
-      local path = name_to_path[choice]
-      local lines = vim.fn.readfile(path)
-      local content = table.concat(lines, "\n")
-      
-      require("rummy.client").send("persona", { text = content })
-      vim.notify("Rummy: Persona set to '" .. choice .. "'")
+      require("rummy.client").send("persona", { text = read_md_file(name_to_path, choice) })
+      vim.notify("Rummy: Persona set to '" .. choice .. "'", vim.log.levels.INFO)
     end)
   end, {})
 
@@ -443,54 +419,36 @@ M.setup = function()
           end
           local content = table.concat(vim.fn.readfile(path), "\n")
           client.send("skill/add", { name = name, text = content })
-          M._active_skills[name] = true
-          vim.notify("Rummy: Skill added '" .. name .. "'")
+          client.set_skill_active(name, true)
+          vim.notify("Rummy: Skill added '" .. name .. "'", vim.log.levels.INFO)
         else
           client.send("skill/remove", { name = name })
-          M._active_skills[name] = nil
-          vim.notify("Rummy: Skill removed '" .. name .. "'")
+          client.set_skill_active(name, false)
+          vim.notify("Rummy: Skill removed '" .. name .. "'", vim.log.levels.INFO)
         end
         return
       end
     end
 
     -- Picker: toggle skills on/off
-    if vim.fn.isdirectory(skill_dir) == 0 then
-      vim.notify("Rummy: Skill directory not found at " .. skill_dir, vim.log.levels.ERROR)
-      return
-    end
-
-    local files = vim.fn.globpath(skill_dir, "*.md", false, true)
-    if #files == 0 then
-      vim.notify("Rummy: No skill files (.md) found in " .. skill_dir, vim.log.levels.WARN)
-      return
-    end
-
-    local names = {}
-    local name_to_path = {}
-    for _, f in ipairs(files) do
-      local name = vim.fn.fnamemodify(f, ":t:r")
-      table.insert(names, name)
-      name_to_path[name] = f
-    end
+    local names, name_to_path = list_md_files(skill_dir)
+    if not names then return end
 
     vim.ui.select(names, {
       prompt = "Toggle Rummy Skill:",
       format_item = function(name)
-        local active = M._active_skills[name] and "[+]" or "[ ]"
-        return active .. " " .. name
+        return (client.is_skill_active(name) and "[+] " or "[ ] ") .. name
       end,
     }, function(choice)
       if not choice then return end
-      if M._active_skills[choice] then
+      if client.is_skill_active(choice) then
         client.send("skill/remove", { name = choice })
-        M._active_skills[choice] = nil
-        vim.notify("Rummy: Skill removed '" .. choice .. "'")
+        client.set_skill_active(choice, false)
+        vim.notify("Rummy: Skill removed '" .. choice .. "'", vim.log.levels.INFO)
       else
-        local content = table.concat(vim.fn.readfile(name_to_path[choice]), "\n")
-        client.send("skill/add", { name = choice, text = content })
-        M._active_skills[choice] = true
-        vim.notify("Rummy: Skill added '" .. choice .. "'")
+        client.send("skill/add", { name = choice, text = read_md_file(name_to_path, choice) })
+        client.set_skill_active(choice, true)
+        vim.notify("Rummy: Skill added '" .. choice .. "'", vim.log.levels.INFO)
       end
     end)
   end, { nargs = "?" })
@@ -506,12 +464,12 @@ M.setup = function()
     end
     client.set_current_run_id(nil)
     require("rummy.ui").setup()
-    vim.notify("Rummy: Session cleared")
+    vim.notify("Rummy: Session cleared", vim.log.levels.INFO)
   end, {})
 
   vim.api.nvim_create_user_command("RummyStop", function()
     require("rummy.client").stop()
-    vim.notify("Rummy: Stopped")
+    vim.notify("Rummy: Stopped", vim.log.levels.INFO)
   end, {})
 
   -- Context management via Pattern-based Actions

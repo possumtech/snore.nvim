@@ -8,33 +8,29 @@ local active_run_id = nil
 local turn_marks = {}       -- map of turn_id -> { start_mark, end_mark }
 local run_history = {}      -- map of run_id -> array of turn objects
 
--- High-signal colors
 local function setup_highlights()
-  vim.api.nvim_set_hl(0, "RummyRunHeader", { fg = "#FFFFFF", bg = "#222222", bold = true })
-  vim.api.nvim_set_hl(0, "RummyTurnHeader", { fg = "#FFFFFF", bg = "#333333", bold = true })
+  local function hl(name, opts)
+    opts.default = true
+    vim.api.nvim_set_hl(0, name, opts)
+  end
+
+  hl("RummyRunHeader", { fg = "#FFFFFF", bg = "#222222", bold = true })
+  hl("RummyTurnHeader", { fg = "#FFFFFF", bg = "#333333", bold = true })
 
   -- Promoted sections — distinct colors
-  vim.api.nvim_set_hl(0, "RummyBlock_REQUEST", { bg = "#002200" })  -- green: user's input
-  vim.api.nvim_set_hl(0, "RummyBlock_KNOWN", { bg = "#001133" })    -- blue: model's analysis
-  vim.api.nvim_set_hl(0, "RummyBlock_SUMMARY", { bg = "#220033" })  -- purple: model's conclusion
+  hl("RummyBlock_REQUEST", { bg = "#002200" })
+  hl("RummyBlock_KNOWN", { bg = "#001133" })
+  hl("RummyBlock_SUMMARY", { bg = "#220033" })
 
   -- Packets — neutral
-  local packet_hl = { bg = "#1a1a1a" }
-  vim.api.nvim_set_hl(0, "RummyBlock_HEADERS", packet_hl)
-  vim.api.nvim_set_hl(0, "RummyBlock_ASK", packet_hl)
-  vim.api.nvim_set_hl(0, "RummyBlock_ACT", packet_hl)
-  vim.api.nvim_set_hl(0, "RummyBlock_CONTENT", packet_hl)
-  vim.api.nvim_set_hl(0, "RummyBlock_REASONING", packet_hl)
-  vim.api.nvim_set_hl(0, "RummyBlock_USAGE", packet_hl)
-  vim.api.nvim_set_hl(0, "RummyBlock_CONTEXT", packet_hl)
-  vim.api.nvim_set_hl(0, "RummyBlock_SYSTEM", packet_hl)
-  vim.api.nvim_set_hl(0, "RummyBlock_HISTORY", packet_hl)
-  vim.api.nvim_set_hl(0, "RummyBlock_COMMANDS", packet_hl)
-  vim.api.nvim_set_hl(0, "RummyBlock_TODO", packet_hl)
-  vim.api.nvim_set_hl(0, "RummyBlock_UNKNOWN", packet_hl)
-  vim.api.nvim_set_hl(0, "RummyBlock_ERRORS", packet_hl)
-  vim.api.nvim_set_hl(0, "RummyBlock_WARNINGS", packet_hl)
-  vim.api.nvim_set_hl(0, "RummyBlock_INFOS", packet_hl)
+  local p = { bg = "#1a1a1a" }
+  for _, name in ipairs({
+    "HEADERS", "ASK", "ACT", "CONTENT", "REASONING", "USAGE",
+    "CONTEXT", "SYSTEM", "HISTORY", "COMMANDS", "TODO", "UNKNOWN",
+    "ERRORS", "WARNINGS", "INFOS",
+  }) do
+    hl("RummyBlock_" .. name, p)
+  end
 end
 
 -- Box-drawing fold markers — impossible to collide with content markdown

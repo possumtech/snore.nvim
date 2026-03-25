@@ -2,13 +2,12 @@ local M = {}
 local Job = require("plenary.job")
 local cfg = require("rummy.config")
 
-local log_path = cfg.get("log_path")
-local log_file = nil
 local function log(msg)
-  if not log_file then log_file = io.open(log_path, "a") end
-  if log_file then
-    log_file:write(os.date("%Y-%m-%d %H:%M:%S ") .. msg .. "\n")
-    log_file:flush()
+  local f = io.open(cfg.get("log_path"), "a")
+  if f then
+    f:write(os.date("%Y-%m-%d %H:%M:%S ") .. msg .. "\n")
+    f:flush()
+    f:close()
   end
 end
 
@@ -22,6 +21,7 @@ local model_display = "Rummy"
 local current_run_id = nil
 local available_models = {}
 local selected_model = nil
+local active_skills = {}
 
 M.get_model_display = function()
   if current_run_id then
@@ -41,6 +41,10 @@ M.consume_selected_model = function()
   return m
 end
 
+M.get_active_skills = function() return active_skills end
+M.set_skill_active = function(name, is_active) active_skills[name] = is_active or nil end
+M.is_skill_active = function(name) return active_skills[name] == true end
+
 M.is_project_file = function(path)
   if not project_path then return false end
   local abs_path = vim.fn.fnamemodify(path, ":p")
@@ -55,6 +59,12 @@ M.get_relative_path = function(path)
   if rel:sub(1, 1) == "/" or rel:sub(1, 1) == "\\" then rel = rel:sub(2) end
   return rel
 end
+
+local augroup = vim.api.nvim_create_augroup("Rummy", { clear = true })
+vim.api.nvim_create_autocmd("VimLeavePre", {
+  group = augroup,
+  callback = function() M.stop() end,
+})
 
 local function clear_status()
   vim.schedule(function() vim.api.nvim_echo({{ "" }}, false, {}) end)
@@ -103,11 +113,11 @@ local function start_background_job()
                 if result.status == "proposed" and result.proposed then
                   vim.schedule(function()
                     local n = #result.proposed
-                    vim.notify(string.format("%s: %d finding%s to resolve", model_display, n, n == 1 and "" or "s"))
+                    vim.notify(string.format("%s: %d finding%s to resolve", M.get_model_display(), n, n == 1 and "" or "s"), vim.log.levels.INFO)
                   end)
                 elseif result.status == "error" then
                   local turn_id = result.turn or result.sequence or payload.id
-                  local log_msg = string.format("%s: %s (Turn %s)", model_display, result.status, tostring(turn_id))
+                  local log_msg = string.format("%s: %s (Turn %s)", M.get_model_display(), result.status, tostring(turn_id))
                   vim.schedule(function() vim.notify(log_msg, vim.log.levels.ERROR) end)
                 end
               end
@@ -135,14 +145,14 @@ local function start_background_job()
                 if not storage.get_label(current_run_id) then
                   local req_meta = last_requests[payload.id] or {}
                   local is_fork = req_meta.params and req_meta.params.fork
-                  local label = storage.generate_auto_label(model_display, is_fork, old_run_id)
+                  local label = storage.generate_auto_label(M.get_model_display(), is_fork, old_run_id)
                   storage.set_label(current_run_id, label)
                 end
 
                 local assistant = turn.assistant or {}
                 local summary = assistant.summary
                 if summary and summary ~= vim.NIL and summary ~= "" then
-                  vim.notify(M.get_model_display() .. ": " .. tostring(summary))
+                  vim.notify(M.get_model_display() .. ": " .. tostring(summary), vim.log.levels.INFO)
                 end
                 require("rummy.ui").render_json_turn(params.runId, params.turn)
               end
@@ -255,7 +265,7 @@ local function start_background_job()
               is_initialized = false
               pending_queue = {}
             end
-            vim.notify(model_display .. " Error: " .. tostring(payload.error.message), vim.log.levels.ERROR)
+            vim.notify(M.get_model_display() .. " Error: " .. tostring(payload.error.message), vim.log.levels.ERROR)
           end)
         end
       end

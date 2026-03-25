@@ -15,6 +15,7 @@ require("rummy").setup({
   log_path = "/tmp/rummy_client.log",           -- Client log file (default)
   background_log_path = "/tmp/rummy_background.log",  -- Background process log (default)
   persona_dir = "~/.rummy/personas",            -- Persona markdown files (default)
+  skill_dir = "~/.rummy/skills",              -- Skill markdown files (default)
 })
 ```
 
@@ -91,9 +92,15 @@ All config values are optional. Omitted keys use defaults. The background proces
 | **Test** |
 | `RummyTest` | `?` | — | — | With args: set test command. Without args: run saved command, prompt before sending results. |
 | `RummyTestAuto` | 0 | — | — | Run saved test command and auto-send results to model without prompting. |
+| **Skills** |
+| `RummySkill` | `?` | — | — | Toggle skills. With `+name`/`-name`: direct add/remove. Without args: picker. |
+| **Mode** |
+| `RummyYolo` | 0 | — | — | Toggle yolo (auto-accept) mode for diffs and commands. |
 | **Meta** |
 | `RummyInit` | 0 | — | — | Initialize project connection |
 | `RummyPing` | 0 | — | — | Ping the server |
+| `RummyAbort` | 0 | — | — | Discard all unresolved findings and abort the run. |
+| `RummyDiscover` | 0 | — | — | Request server capabilities, log to configured log path. |
 
 ---
 
@@ -195,6 +202,10 @@ Explicit mapping in `commands.lua`. Unmatched subcommands fall through to `Rummy
 | `AI/reject` | `RummyReject` |
 | `AI/next` | `RummyNext` |
 | `AI/prev` | `RummyPrev` |
+| `AI/skill` | `RummySkill` |
+| `AI/yolo` | `RummyYolo` |
+| `AI/abort` | `RummyAbort` |
+| `AI/discover` | `RummyDiscover` |
 
 ---
 
@@ -242,8 +253,8 @@ Client (client.lua) → JSON-RPC over stdin/stdout → Background process (backg
 | `run/abort` | `runId` | `diff.abort()` | ✓ |
 | `systemPrompt` | `text` | — | **Not implemented** |
 | `persona` | `text` | `RummyPersona` | ✓ |
-| `skill/add` | `name` | — | **Not implemented** |
-| `skill/remove` | `name` | — | **Not implemented** |
+| `skill/add` | `name`, `text` | `RummySkill` | ✓ |
+| `skill/remove` | `name` | `RummySkill` | ✓ |
 
 `clear` and `stop` are client-side only — no RPC sent. `RummyClear` deletes the current run's label and resets the modal. `RummyStop` kills the background process.
 

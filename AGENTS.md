@@ -44,9 +44,9 @@
 - [ ] **FIXME: `patch` format varies by type.** `type: "create"` sends full file content. `type: "edit"` sends SEARCH/REPLACE block (not standard udiff). `diff.lua` currently assumes udiff for everything — needs to handle create (write content directly) and edit (parse SEARCH/REPLACE or udiff) separately.
 - [ ] **FIXME: Context commands are fire-and-forget.** No confirmation feedback from server.
 - [ ] **FIXME: 2 pre-existing visual_protocol_spec.lua test failures** (Run mode selection capture returns nil).
-- [ ] **FIXME: Phantom RPCs.** Plugin sends `clear`, `stop` which aren't in discover.
-- [ ] **FIXME: Server methods not implemented.** `startRun`, `systemPrompt`, `skill/add`, `skill/remove` exist but plugin doesn't use them.
-- [ ] **FIXME: Turn fields not rendered.** `errors`, `warnings`, `infos`, `assistant.todo`, `assistant.known`, `assistant.unknown` from server turns are silently dropped.
+- [x] ~~**FIXME: Phantom RPCs.**~~ `clear` and `stop` are client-side only — no RPC sent. `RummyClear` deletes the current run's label and resets the modal. `RummyStop` kills the background process.
+- [ ] **FIXME: Server methods not implemented.** `startRun`, `systemPrompt` exist but plugin doesn't use them. `skill/add` and `skill/remove` are implemented via `RummySkill` command.
+- [x] ~~**FIXME: Turn fields not rendered.**~~ `errors`, `warnings`, `infos`, `assistant.todo`, `assistant.known`, `assistant.unknown` are rendered inside the PACKETS section of each turn.
 - [ ] **FIXME: `temperature` param.** Server accepts `temperature` on ask/act but plugin never passes it.
 
 ### Decided Against

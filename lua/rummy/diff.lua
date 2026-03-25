@@ -168,7 +168,7 @@ local function show_current()
   vim.notify(string.format(
     "Rummy: Diff %d/%d — %s  |  do=obtain  dp=put  ]c/[c=nav  <leader>ay=accept  <leader>an=reject",
     current_idx, #pending, file_path
-  ))
+  ), vim.log.levels.INFO)
 end
 
 local function advance()
@@ -179,7 +179,7 @@ local function advance()
     cleanup()
     pending = {}
     current_idx = 0
-    vim.notify("Rummy: All findings resolved")
+    vim.notify("Rummy: All findings resolved", vim.log.levels.INFO)
   end
 end
 
@@ -208,7 +208,7 @@ M.push = function(params)
     -- Auto-apply and resolve immediately
     local ok = apply_patch_to_file(finding)
     resolve(finding, ok and "accepted" or "rejected")
-    vim.notify("Rummy [yolo]: " .. (ok and "Applied" or "Failed") .. " " .. tostring(finding.file))
+    vim.notify("Rummy [yolo]: " .. (ok and "Applied" or "Failed") .. " " .. tostring(finding.file), vim.log.levels.INFO)
     return
   end
 
@@ -216,7 +216,7 @@ M.push = function(params)
     current_idx = 1
     vim.schedule(function() show_current() end)
   else
-    vim.notify(string.format("Rummy: Queued finding (%d pending)", #pending - current_idx + 1))
+    vim.notify(string.format("Rummy: Queued finding (%d pending)", #pending - current_idx + 1), vim.log.levels.INFO)
   end
 end
 
@@ -270,7 +270,7 @@ M.abort = function()
   cleanup()
   pending = {}
   current_idx = 0
-  vim.notify("Rummy: Run aborted, all findings discarded")
+  vim.notify("Rummy: Run aborted, all findings discarded", vim.log.levels.INFO)
 end
 
 M.next = function()
@@ -293,11 +293,10 @@ end
 
 M.set_yolo = function(enabled)
   yolo = enabled
-  vim.notify("Rummy: Yolo mode " .. (enabled and "ON" or "OFF"))
+  vim.notify("Rummy: Yolo mode " .. (enabled and "ON" or "OFF"), vim.log.levels.INFO)
 end
 
 M.is_yolo = function() return yolo end
-M.has_pending = function() return #pending > 0 end
 M.pending_count = function() return #pending end
 
 return M
