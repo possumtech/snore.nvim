@@ -425,7 +425,7 @@ M.setup = function()
     end)
   end, {})
 
-  -- Session Management
+  -- Session Management (client-side only — no phantom RPCs)
   vim.api.nvim_create_user_command("RummyClear", function()
     local client = require("rummy.client")
     local storage = require("rummy.storage")
@@ -434,11 +434,14 @@ M.setup = function()
       local label = storage.get_label(rid)
       if label then storage.delete_label(label) end
     end
-    client.send("clear", {})
+    client.set_current_run_id(nil)
+    require("rummy.ui").setup()
+    vim.notify("Rummy: Session cleared")
   end, {})
 
   vim.api.nvim_create_user_command("RummyStop", function()
-    require("rummy.client").send("stop", {})
+    require("rummy.client").stop()
+    vim.notify("Rummy: Stopped")
   end, {})
 
   -- Context management via Pattern-based Actions

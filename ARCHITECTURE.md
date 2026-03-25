@@ -245,7 +245,7 @@ Client (client.lua) → JSON-RPC over stdin/stdout → Background process (backg
 | `skill/add` | `name` | — | **Not implemented** |
 | `skill/remove` | `name` | — | **Not implemented** |
 
-**Phantom RPCs** (plugin sends, server doesn't advertise): `clear`, `stop`. These may still work server-side but aren't in the discover contract.
+`clear` and `stop` are client-side only — no RPC sent. `RummyClear` deletes the current run's label and resets the modal. `RummyStop` kills the background process.
 
 ### Server → Client Notifications (from `discover`)
 
