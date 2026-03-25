@@ -38,13 +38,12 @@ local function setup_highlights()
 end
 
 -- Box-drawing fold markers — impossible to collide with content markdown
--- ━━ = run (level 1), ── = turn (level 2), ─── = section (level 3), ──── = subsection (level 4)
+-- ── = turn (level 1), ─── = section (level 2), ──── = packet subsection (level 3)
 function _G.RummyFoldExpr(lnum)
   local line = vim.fn.getline(lnum)
-  if line:match("^━━ ") then return ">1" end
-  if line:match("^── ") then return ">2" end
-  if line:match("^─── ") then return ">3" end
-  if line:match("^──── ") then return ">4" end
+  if line:match("^── ") then return ">1" end
+  if line:match("^─── ") then return ">2" end
+  if line:match("^──── ") then return ">3" end
   if line:match("^%s*$") then return "=" end
   return "="
 end
@@ -69,6 +68,16 @@ local function is_empty(val)
   if val == nil or val == vim.NIL or val == "" or val == "null" or val == "{}" then return true end
   if type(val) == "table" and next(val) == nil then return true end
   return false
+end
+
+local function clear_buffer()
+  if bufnr and vim.api.nvim_buf_is_valid(bufnr) then
+    vim.api.nvim_set_option_value("modifiable", true, { buf = bufnr })
+    vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, {})
+    vim.api.nvim_buf_clear_namespace(bufnr, ns_id, 0, -1)
+    vim.api.nvim_set_option_value("modifiable", false, { buf = bufnr })
+  end
+  turn_marks = {}
 end
 
 M.render_json_turn = function(run_id, data)
@@ -97,21 +106,28 @@ M.render_json_turn = function(run_id, data)
     context = data.context,
     is_complete = true
   }
+
+  -- Store turn in history
+  run_history[run_id] = run_history[run_id] or {}
+  table.insert(run_history[run_id], turn)
+
+  -- If this is a different run, clear and switch
+  if run_id ~= active_run_id then
+    clear_buffer()
+    active_run_id = run_id
+  end
+
   M.render_turn(turn)
+  M.update_title()
 end
 
 M.setup = function()
+  run_history = {}
   active_run_id = nil
-  turn_marks = {}
-  if bufnr and vim.api.nvim_buf_is_valid(bufnr) then
-    vim.api.nvim_set_option_value("modifiable", true, { buf = bufnr })
-    vim.api.nvim_buf_set_lines(bufnr, 0, -1, false, {})
-    vim.api.nvim_buf_clear_namespace(bufnr, ns_id, 0, -1)
-    vim.api.nvim_set_option_value("modifiable", false, { buf = bufnr })
-  else
+  clear_buffer()
+  if not bufnr or not vim.api.nvim_buf_is_valid(bufnr) then
     bufnr = nil
   end
-  -- Also find by name just in case bufnr was lost
   local existing = vim.fn.bufnr("Rummy History")
   if existing ~= -1 and existing ~= bufnr then
     vim.api.nvim_buf_delete(existing, { force = true })
@@ -126,15 +142,7 @@ M.render_turn = function(turn)
   local hl_marks = {}
   local focus_lnum = nil
 
-  -- 1. Handle Run Header
-  if turn.run_id ~= active_run_id then
-    active_run_id = turn.run_id
-    table.insert(hl_marks, { group = "RummyRunHeader", start = #all_lines, count = 2, open = true })
-    table.insert(all_lines, "━━ " .. tostring(turn.run_title or turn.run_id) .. " ━━")
-    table.insert(all_lines, "")
-  end
-
-  -- 2. Build Turn Header
+  -- 1. Turn Header
   table.insert(hl_marks, { group = "RummyTurnHeader", start = #all_lines, count = 2, open = true })
   table.insert(all_lines, "── Turn " .. tostring(turn.display_id or turn.id) .. " ──")
   table.insert(all_lines, "")
@@ -312,6 +320,20 @@ M.update_title = function()
     local display = client.get_model_display()
     vim.api.nvim_win_set_config(win_id, { title = " " .. tostring(display) .. " ", title_pos = "center" })
   end
+end
+
+M.show_run = function(run_id)
+  local turns = run_history[run_id]
+  if not turns or #turns == 0 then
+    vim.notify("Rummy: No history for this run", vim.log.levels.INFO)
+    return
+  end
+  clear_buffer()
+  active_run_id = run_id
+  for _, turn in ipairs(turns) do
+    M.render_turn(turn)
+  end
+  M.update_title()
 end
 
 M.render_diff = function(params)

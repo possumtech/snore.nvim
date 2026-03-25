@@ -222,7 +222,7 @@ M.setup = function()
       if choice then
         local rid = storage.get_run_id(choice)
         client.set_current_run_id(rid)
-        require("rummy.ui").update_title()
+        require("rummy.ui").show_run(rid)
         vim.notify("Rummy: Switched to run '" .. choice .. "'")
       end
     end)
