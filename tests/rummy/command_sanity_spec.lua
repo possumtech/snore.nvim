@@ -421,8 +421,12 @@ describe("command sanity", function()
       for _, opt in ipairs(raw_options) do
         table.insert(labels, opt.label)
       end
-      if not vim.tbl_contains(labels, "Other") then
-        table.insert(labels, "Other")
+      local has_other = false
+      for _, l in ipairs(labels) do
+        if l:match("^Other") then has_other = true; break end
+      end
+      if not has_other then
+        table.insert(labels, "Other - Free Response")
       end
 
       local function send_answer(answer)
@@ -434,7 +438,7 @@ describe("command sanity", function()
 
       vim.ui.select(labels, { prompt = "test" }, function(choice)
         if not choice then return end
-        if choice == "Other" then
+        if choice:match("^Other") then
           vim.ui.input({ prompt = "test: " }, function(input)
             if input then send_answer(input) end
           end)
@@ -443,7 +447,7 @@ describe("command sanity", function()
         end
       end)
 
-      -- Labels extracted correctly, Other preserved from server
+      -- Server sent "Other", so no append needed — still 3 items
       assert.are.equals(3, #picked_items)
       assert.are.equals("Short haiku", picked_items[1])
       assert.are.equals("Limerick", picked_items[2])
@@ -459,13 +463,13 @@ describe("command sanity", function()
 
     it("Other option triggers open input and resolves with typed text", function()
       vim.ui.select = function(items, opts, on_choice)
-        on_choice("Other")
+        on_choice("Other - Free Response")
       end
       vim.ui.input = function(opts, on_confirm)
         on_confirm("my custom answer")
       end
 
-      local labels = { "A", "B", "Other" }
+      local labels = { "A", "B", "Other - Free Response" }
 
       local function send_answer(answer)
         client.send("run/resolve", {
@@ -475,7 +479,7 @@ describe("command sanity", function()
       end
 
       vim.ui.select(labels, { prompt = "test" }, function(choice)
-        if choice == "Other" then
+        if choice:match("^Other") then
           vim.ui.input({ prompt = "test: " }, function(input)
             if input then send_answer(input) end
           end)
@@ -489,7 +493,7 @@ describe("command sanity", function()
       assert.are.equals(99, last_sent().params.resolution.id)
     end)
 
-    it("appends Other if server options don't include it", function()
+    it("appends Other - Free Response if server options don't include it", function()
       local picked_items = nil
       vim.ui.select = function(items, opts, on_choice)
         picked_items = items
@@ -504,14 +508,75 @@ describe("command sanity", function()
       for _, opt in ipairs(raw_options) do
         table.insert(labels, opt.label)
       end
-      if not vim.tbl_contains(labels, "Other") then
-        table.insert(labels, "Other")
+      local has_other = false
+      for _, l in ipairs(labels) do
+        if l:match("^Other") then has_other = true; break end
+      end
+      if not has_other then
+        table.insert(labels, "Other - Free Response")
       end
 
       vim.ui.select(labels, { prompt = "test" }, function() end)
 
       assert.are.equals(3, #picked_items)
-      assert.are.equals("Other", picked_items[3])
+      assert.are.equals("Other - Free Response", picked_items[3])
+    end)
+  end)
+
+  -- run/env and run/run notification handling
+  describe("run/env notification", function()
+    it("resolves with category command, output, and action accepted", function()
+      client.send("run/resolve", {
+        runId = "run-env-1",
+        resolution = {
+          category = "command",
+          id = 10,
+          action = "accepted",
+          output = "total 42\n",
+          isError = false,
+        },
+      })
+
+      assert.are.equals("run/resolve", last_sent().method)
+      assert.are.equals("accepted", last_sent().params.resolution.action)
+      assert.are.equals("total 42\n", last_sent().params.resolution.output)
+      assert.is_false(last_sent().params.resolution.isError)
+      assert.are.equals(10, last_sent().params.resolution.id)
+    end)
+  end)
+
+  describe("run/run notification", function()
+    it("resolves rejected with category command when user denies", function()
+      client.send("run/resolve", {
+        runId = "run-run-1",
+        resolution = {
+          category = "command",
+          id = 20,
+          action = "rejected",
+        },
+      })
+
+      assert.are.equals("run/resolve", last_sent().method)
+      assert.are.equals("rejected", last_sent().params.resolution.action)
+      assert.are.equals("command", last_sent().params.resolution.category)
+      assert.are.equals(20, last_sent().params.resolution.id)
+    end)
+
+    it("resolves accepted with output when user allows", function()
+      client.send("run/resolve", {
+        runId = "run-run-2",
+        resolution = {
+          category = "command",
+          id = 21,
+          action = "accepted",
+          output = "built ok\n",
+          isError = false,
+        },
+      })
+
+      assert.are.equals("run/resolve", last_sent().method)
+      assert.are.equals("accepted", last_sent().params.resolution.action)
+      assert.are.equals("built ok\n", last_sent().params.resolution.output)
     end)
   end)
 

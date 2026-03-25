@@ -142,7 +142,7 @@ local function start_background_job()
                 local assistant = turn.assistant or {}
                 local summary = assistant.summary
                 if summary and summary ~= vim.NIL and summary ~= "" then
-                  vim.api.nvim_echo({{ M.get_model_display() .. ": " .. tostring(summary), "None" }}, false, {})
+                  vim.notify(M.get_model_display() .. ": " .. tostring(summary))
                 end
                 require("rummy.ui").render_json_turn(params.runId, params.turn)
               end
@@ -150,12 +150,11 @@ local function start_background_job()
               local raw_options = params.options or {}
               local labels = {}
               for _, opt in ipairs(raw_options) do
-                table.insert(labels, opt.label)
+                if not opt.label:match("^Other") then
+                  table.insert(labels, opt.label)
+                end
               end
-              -- Always ensure an open response escape hatch
-              if not vim.tbl_contains(labels, "Other") then
-                table.insert(labels, "Other")
-              end
+              table.insert(labels, "Other - Free Response")
 
               local function send_answer(answer)
                 M.send("run/resolve", {
@@ -173,7 +172,7 @@ local function start_background_job()
                 prompt = M.get_model_display() .. ": " .. (params.question or "?"),
               }, function(choice)
                 if not choice then return end
-                if choice == "Other" then
+                if choice:match("^Other") then
                   vim.ui.input({ prompt = M.get_model_display() .. ": " }, function(input)
                     if input then send_answer(input) end
                   end)
@@ -182,14 +181,24 @@ local function start_background_job()
                 end
               end)
             elseif method == "run/progress" then
-              -- Update status bar or temporary UI
               local model_info = (type(params.model) == "table") and params.model or {}
-              local display = model_info.alias or model_info.actual or params.model_display or params.modelDisplay or params.model
+              local display = model_info.alias or model_info.actual
               if display and display ~= vim.NIL and display ~= "" then
                 model_display = tostring(display)
               end
+              local status = params.status or "thinking"
+              local seq = params.turn or params.sequence
+              local status_labels = {
+                thinking = "Thinking…",
+                processing = "Processing…",
+                retrying = "Retrying (protocol violation)…",
+              }
+              local label = status_labels[status] or status
+              local msg = M.get_model_display()
+              if seq then msg = msg .. " [" .. tostring(seq) .. "]" end
+              msg = msg .. ": " .. label
               vim.schedule(function()
-                vim.api.nvim_echo({{ M.get_model_display() .. ": " .. tostring(params.status or "Thinking..."), "None" }}, false, {})
+                vim.api.nvim_echo({{ msg, status == "retrying" and "WarningMsg" or "None" }}, false, {})
               end)
             elseif method == "ui/render" then
               require("rummy.ui").render(params.text, params.append)
@@ -198,6 +207,43 @@ local function start_background_job()
             elseif method == "editor/diff" then
               log("DIFF: " .. vim.json.encode(params))
               require("rummy.diff").push(params)
+            elseif method == "run/env" or method == "run/run" then
+              local kind = method == "run/env" and "env" or "run"
+              log(kind:upper() .. ": " .. tostring(params.command))
+              local function execute_and_resolve()
+                local output = vim.fn.system(params.command)
+                local is_error = vim.v.shell_error ~= 0
+                M.send("run/resolve", {
+                  runId = params.runId or current_run_id,
+                  resolution = {
+                    category = "command",
+                    id = params.findingId,
+                    action = "accepted",
+                    output = output,
+                    isError = is_error,
+                  },
+                })
+              end
+              if require("rummy.diff").is_yolo() then
+                execute_and_resolve()
+              else
+                vim.ui.input({
+                  prompt = M.get_model_display() .. " [" .. kind .. "]: " .. tostring(params.command) .. " [Enter=allow / ESC=deny]: ",
+                }, function(input)
+                  if input == nil then
+                    M.send("run/resolve", {
+                      runId = params.runId or current_run_id,
+                      resolution = {
+                        category = "command",
+                        id = params.findingId,
+                        action = "rejected",
+                      },
+                    })
+                  else
+                    execute_and_resolve()
+                  end
+                end)
+              end
             end
           end)
         end

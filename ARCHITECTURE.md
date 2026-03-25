@@ -252,11 +252,13 @@ Client (client.lua) → JSON-RPC over stdin/stdout → Background process (backg
 | Method | Description | Handler | Status |
 |---|---|---|---|
 | `run/step/completed` | Turn finished. Structured turn object. | Updates run ID, auto-labels, renders turn | ✓ |
-| `run/progress` | Agent status and intermediate updates. | Echoes to cmdline | ✓ |
+| `run/progress` | `runId`, `turn`/`sequence`, `status` (`thinking`/`processing`/`retrying`). Three per turn: before LLM call, after response, on protocol retry. | Echoes to cmdline with turn sequence. `retrying` uses `WarningMsg` highlight. | ✓ |
 | `ui/render` | Streaming output fragments. | Renders in history modal | ✓ |
 | `ui/notify` | Toast notifications (text + level). | `vim.notify` | ✓ |
 | `editor/diff` | `findingId`, `type`, `file`, `patch` (udiff). One per proposed edit, arrives during turn. | Queues finding, opens vim diff split (or auto-applies in yolo mode) | ✓ |
-| `ui/prompt` | `findingId`, `question`, `options` (string array). Model asks user a question. | Presents `vim.ui.select` with options + "Other - Open Response". Resolves via `run/resolve` with `category: "notification"`, `id: findingId`, `action: "responded"`, `answer: choice`. | ✓ |
+| `ui/prompt` | `findingId`, `question`, `options` (`[{ label, description }]`). Model asks user a question. | Presents `vim.ui.select` with labels + "Other". Resolves via `run/resolve` with `category: "notification"`, `id: findingId`, `action: "responded"`, `answer: choice`. | ✓ |
+| `run/env` | `runId`, `findingId`, `command`. Model wants to gather info. | Prompts user for confirmation (auto-executes in yolo mode). Resolves with `output` and `isError`, or `action: "rejected"` on deny. | ✓ |
+| `run/run` | `runId`, `findingId`, `command`. Model wants to execute a command. | Same behavior as `run/env`. The semantic distinction (read-only vs side-effecting) is for the model's benefit. | ✓ |
 
 ### Turn Object Schema (from live capture)
 
