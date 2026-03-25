@@ -46,10 +46,10 @@ M.setup = function()
   map_if_empty("n", "<leader>at", ":RummyTest ", "Rummy: Set/Run Test")
   map_if_empty("n", "<leader>aT", ":RummyTestAuto<CR>", "Rummy: Auto-Send Test Results")
 
-  -- Visual mode mappings
-  map_if_empty("v", "<leader>a?", ":<C-U>AI? ", "Rummy: Ask Mode (Selection)")
-  map_if_empty("v", "<leader>a:", ":<C-U>AI: ", "Rummy: Act Mode (Selection)")
-  map_if_empty("v", "<leader>a!", ":<C-U>AI! ", "Rummy: Run Mode (Selection)")
+  -- Visual mode mappings (keep '<,'> range so selection is captured)
+  map_if_empty("v", "<leader>a?", ":AI? ", "Rummy: Ask Mode (Selection)")
+  map_if_empty("v", "<leader>a:", ":AI: ", "Rummy: Act Mode (Selection)")
+  map_if_empty("v", "<leader>a!", ":AI! ", "Rummy: Run Mode (Selection)")
 end
 
 return M
