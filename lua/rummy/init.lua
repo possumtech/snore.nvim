@@ -1,8 +1,7 @@
 local M = {}
 
 M.setup = function(opts)
-  opts = opts or {}
-  -- Register commands (these should always be available)
+  require("rummy.config").setup(opts)
   require("rummy.commands").setup()
   require("rummy.ui").setup()
   require("rummy.events").setup()

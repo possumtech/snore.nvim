@@ -1,7 +1,8 @@
 local M = {}
 local Job = require("plenary.job")
+local cfg = require("rummy.config")
 
-local log_path = "/tmp/rummy_client.log"
+local log_path = cfg.get("log_path")
 local log_file = nil
 local function log(msg)
   if not log_file then log_file = io.open(log_path, "a") end
@@ -65,7 +66,13 @@ local function start_background_job()
   background_job = Job:new({
     command = vim.v.progpath,
     args = { "--headless", "-u", "NONE", "--noplugin", "-c", "luafile " .. script_path },
-    env = vim.tbl_extend("force", vim.fn.environ(), { LUA_PATH = package.path, LUA_CPATH = package.cpath }),
+    env = vim.tbl_extend("force", vim.fn.environ(), {
+      LUA_PATH = package.path,
+      LUA_CPATH = package.cpath,
+      RUMMY_HOST = cfg.get("host"),
+      RUMMY_PORT = tostring(cfg.get("port")),
+      RUMMY_LOG_PATH = cfg.get("background_log_path"),
+    }),
     on_stdout = function(_, line)
       if not line or line == "" then return end
       log("RECV: " .. line)

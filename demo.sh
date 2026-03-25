@@ -37,7 +37,7 @@ require("lazy").setup({
       -- lazy.nvim v11+ automatically detects the .rockspec and installs dependencies.
       config = function()
         vim.opt.termguicolors = true
-        require("rummy").setup()
+        require("rummy").setup({ port = 3045 })
         require("rummy").apply_default_keymaps()
       end,
     },

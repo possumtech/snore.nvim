@@ -5,38 +5,47 @@ local win_id = nil
 local bufnr = nil
 local ns_id = vim.api.nvim_create_namespace("rummy_ui")
 local active_run_id = nil
-local turn_marks = {} -- map of turn_id -> { start_mark, end_mark }
+local turn_marks = {}       -- map of turn_id -> { start_mark, end_mark }
+local run_history = {}      -- map of run_id -> array of turn objects
 
 -- High-signal colors
 local function setup_highlights()
   vim.api.nvim_set_hl(0, "RummyRunHeader", { fg = "#FFFFFF", bg = "#222222", bold = true })
   vim.api.nvim_set_hl(0, "RummyTurnHeader", { fg = "#FFFFFF", bg = "#333333", bold = true })
-  
-  -- Section specific block backgrounds (solid)
-  vim.api.nvim_set_hl(0, "RummyBlock_HEADERS", { bg = "#000044" })
-  vim.api.nvim_set_hl(0, "RummyBlock_ASK", { bg = "#002200" })
-  vim.api.nvim_set_hl(0, "RummyBlock_ACT", { bg = "#002200" })
-  vim.api.nvim_set_hl(0, "RummyBlock_CONTENT", { bg = "#220022" })
-  vim.api.nvim_set_hl(0, "RummyBlock_SUMMARY", { bg = "#000033" })
-  vim.api.nvim_set_hl(0, "RummyBlock_REASONING", { bg = "#331100" })
-  vim.api.nvim_set_hl(0, "RummyBlock_USAGE", { bg = "#330000" })
-  vim.api.nvim_set_hl(0, "RummyBlock_CONTEXT", { bg = "#111111" })
-  vim.api.nvim_set_hl(0, "RummyBlock_SYSTEM", { bg = "#001122" })
-  vim.api.nvim_set_hl(0, "RummyBlock_HISTORY", { bg = "#111111" })
-  vim.api.nvim_set_hl(0, "RummyBlock_REQUEST", { bg = "#002200" })
-  vim.api.nvim_set_hl(0, "RummyBlock_COMMANDS", { bg = "#002200" })
+
+  -- Promoted sections — distinct colors
+  vim.api.nvim_set_hl(0, "RummyBlock_REQUEST", { bg = "#002200" })  -- green: user's input
+  vim.api.nvim_set_hl(0, "RummyBlock_KNOWN", { bg = "#001133" })    -- blue: model's analysis
+  vim.api.nvim_set_hl(0, "RummyBlock_SUMMARY", { bg = "#220033" })  -- purple: model's conclusion
+
+  -- Packets — neutral
+  local packet_hl = { bg = "#1a1a1a" }
+  vim.api.nvim_set_hl(0, "RummyBlock_HEADERS", packet_hl)
+  vim.api.nvim_set_hl(0, "RummyBlock_ASK", packet_hl)
+  vim.api.nvim_set_hl(0, "RummyBlock_ACT", packet_hl)
+  vim.api.nvim_set_hl(0, "RummyBlock_CONTENT", packet_hl)
+  vim.api.nvim_set_hl(0, "RummyBlock_REASONING", packet_hl)
+  vim.api.nvim_set_hl(0, "RummyBlock_USAGE", packet_hl)
+  vim.api.nvim_set_hl(0, "RummyBlock_CONTEXT", packet_hl)
+  vim.api.nvim_set_hl(0, "RummyBlock_SYSTEM", packet_hl)
+  vim.api.nvim_set_hl(0, "RummyBlock_HISTORY", packet_hl)
+  vim.api.nvim_set_hl(0, "RummyBlock_COMMANDS", packet_hl)
+  vim.api.nvim_set_hl(0, "RummyBlock_TODO", packet_hl)
+  vim.api.nvim_set_hl(0, "RummyBlock_UNKNOWN", packet_hl)
+  vim.api.nvim_set_hl(0, "RummyBlock_ERRORS", packet_hl)
+  vim.api.nvim_set_hl(0, "RummyBlock_WARNINGS", packet_hl)
+  vim.api.nvim_set_hl(0, "RummyBlock_INFOS", packet_hl)
 end
 
+-- Box-drawing fold markers — impossible to collide with content markdown
+-- ━━ = run (level 1), ── = turn (level 2), ─── = section (level 3), ──── = subsection (level 4)
 function _G.RummyFoldExpr(lnum)
   local line = vim.fn.getline(lnum)
-  if line:match("^# ") then return ">1" end
-  if line:match("^## ") then return ">2" end
-  if line:match("^### ") then return ">3" end
-  if line:match("^#### ") then return ">4" end
-  
-  -- If line is empty or just whitespace, keep it with the current fold
+  if line:match("^━━ ") then return ">1" end
+  if line:match("^── ") then return ">2" end
+  if line:match("^─── ") then return ">3" end
+  if line:match("^──── ") then return ">4" end
   if line:match("^%s*$") then return "=" end
-  
   return "="
 end
 
@@ -76,8 +85,14 @@ M.render_json_turn = function(run_id, data)
     request_method = data.method,
     content = assistant.content,
     reasoning_content = assistant.reasoning_content or assistant.reasoning,
+    todo = assistant.todo,
+    known = assistant.known,
+    unknown = assistant.unknown,
     remark = data.remark or assistant.remark,
     summary = data.summary or assistant.summary,
+    errors = data.errors,
+    warnings = data.warnings,
+    infos = data.infos,
     usage = data.usage or assistant.usage,
     context = data.context,
     is_complete = true
@@ -115,75 +130,101 @@ M.render_turn = function(turn)
   if turn.run_id ~= active_run_id then
     active_run_id = turn.run_id
     table.insert(hl_marks, { group = "RummyRunHeader", start = #all_lines, count = 2, open = true })
-    table.insert(all_lines, "# Run: " .. tostring(turn.run_title or turn.run_id))
+    table.insert(all_lines, "━━ " .. tostring(turn.run_title or turn.run_id) .. " ━━")
     table.insert(all_lines, "")
   end
 
   -- 2. Build Turn Header
   table.insert(hl_marks, { group = "RummyTurnHeader", start = #all_lines, count = 2, open = true })
-  table.insert(all_lines, "## Turn: " .. tostring(turn.display_id or turn.id))
+  table.insert(all_lines, "── Turn " .. tostring(turn.display_id or turn.id) .. " ──")
   table.insert(all_lines, "")
 
-  -- 3. Build Sections
-  local sections = {
-    { t = "HEADERS", c = turn.headers, g = "RummyBlock_HEADERS", wrap = true, open = false },
-    { t = "SYSTEM", c = turn.system, g = "RummyBlock_SYSTEM", wrap = false, open = false },
-    { t = "CONTEXT", c = turn.context, g = "RummyBlock_CONTEXT", wrap = false, open = false },
-    { t = "HISTORY", c = turn.full_history, g = "RummyBlock_HISTORY", wrap = true, open = false },
-    { t = tostring(turn.request_method or "ASK"):upper(), c = turn.request, g = "RummyBlock_REQUEST", wrap = false, open = true },
-    { t = "REASONING", c = turn.reasoning_content, g = "RummyBlock_REASONING", wrap = false, open = false },
-    { t = "CONTENT", c = turn.content, g = "RummyBlock_CONTENT", wrap = false, open = false },
-    { t = "REMARK", c = turn.remark, g = "RummyBlock_REASONING", wrap = false, open = false },
-    { t = "SUMMARY", c = turn.summary, g = "RummyBlock_SUMMARY", wrap = false, open = true },
-    { t = "COMMANDS", c = turn.commands, g = "RummyBlock_COMMANDS", wrap = true, open = false },
-    { t = "USAGE", c = turn.usage, g = "RummyBlock_USAGE", wrap = true, open = false },
-  }
-
-  for _, s in ipairs(sections) do
-    local block_content = {}
-    if s.c ~= nil and s.c ~= vim.NIL then
-      local text = type(s.c) == "table" and vim.inspect(s.c) or tostring(s.c)
-      if s.wrap then
-        table.insert(block_content, "```json")
-        for _, l in ipairs(vim.split(text, "\n")) do table.insert(block_content, l) end
-        table.insert(block_content, "```")
-      else
-        for _, l in ipairs(vim.split(text, "\n")) do table.insert(block_content, l) end
-      end
-      table.insert(block_content, "")
+  -- 3. Build sections
+  -- Helper: render a value into lines
+  local function render_value(val, wrap)
+    local lines = {}
+    if val == nil or val == vim.NIL then return lines end
+    local text = type(val) == "table" and vim.inspect(val) or tostring(val)
+    if text == "" or text == "null" or text == "{}" then return lines end
+    if wrap then
+      table.insert(lines, "```json")
     end
-
-    -- Internal fallbacks for Diffs/Repo metadata
-    if s.t == "CONTEXT" then
-      if turn.diffs and type(turn.diffs) == "table" and #turn.diffs > 0 then
-        table.insert(block_content, "#### DIFFS")
-        for _, d in ipairs(turn.diffs) do
-          if type(d) == "table" and not is_empty(d.patch) then
-            table.insert(block_content, "File: " .. tostring(d.file or "unknown"))
-            table.insert(block_content, "```diff")
-            for _, dl in ipairs(vim.split(tostring(d.patch), "\n")) do table.insert(block_content, dl) end
-            table.insert(block_content, "```")
-          end
-        end
-        table.insert(block_content, "")
-      end
-      if not is_empty(turn.git_root) then
-        table.insert(block_content, "#### REPO")
-        table.insert(block_content, "Root: " .. tostring(turn.git_root))
-        if not is_empty(turn.head_hash) then table.insert(block_content, "HEAD: " .. tostring(turn.head_hash)) end
-        table.insert(block_content, "")
-      end
+    for _, l in ipairs(vim.split(text, "\n")) do table.insert(lines, l) end
+    if wrap then
+      table.insert(lines, "```")
     end
-
-    if #block_content > 0 then
-      local start_idx = #all_lines
-      if s.open then focus_lnum = start_idx end
-      table.insert(all_lines, "### " .. s.t)
-      table.insert(all_lines, "")
-      for _, l in ipairs(block_content) do table.insert(all_lines, l) end
-      table.insert(hl_marks, { group = s.g, start = start_idx, count = #all_lines - start_idx, open = s.open })
-    end
+    table.insert(lines, "")
+    return lines
   end
+
+  -- Helper: add a level-3 section (─── TITLE ───)
+  local function add_section(title, content_lines, hl_group, open)
+    if #content_lines == 0 then return end
+    local start_idx = #all_lines
+    if open then focus_lnum = start_idx end
+    table.insert(all_lines, "─── " .. title .. " ───")
+    table.insert(all_lines, "")
+    for _, l in ipairs(content_lines) do table.insert(all_lines, l) end
+    table.insert(hl_marks, { group = hl_group, start = start_idx, count = #all_lines - start_idx, open = open })
+  end
+
+  -- Helper: add a level-4 packet (──── TITLE ────) into a lines accumulator
+  local function add_packet(acc, title, val, wrap)
+    local lines = render_value(val, wrap)
+    if #lines == 0 then return end
+    table.insert(acc, "──── " .. title .. " ────")
+    table.insert(acc, "")
+    for _, l in ipairs(lines) do table.insert(acc, l) end
+  end
+
+  -- Promoted sections: the daily-driver view
+  local request_title = tostring(turn.request_method or "ASK"):upper()
+  add_section(request_title, render_value(turn.request, false), "RummyBlock_REQUEST", true)
+  add_section("KNOWN", render_value(turn.known, false), "RummyBlock_KNOWN", false)
+  add_section("SUMMARY", render_value(turn.summary, false), "RummyBlock_SUMMARY", true)
+
+  -- Packets: everything else, collapsed by default
+  local packet_lines = {}
+  add_packet(packet_lines, "HEADERS", turn.headers, true)
+  add_packet(packet_lines, "SYSTEM", turn.system, false)
+  add_packet(packet_lines, "TODO", turn.todo, true)
+  add_packet(packet_lines, "UNKNOWN", turn.unknown, false)
+  add_packet(packet_lines, "REASONING", turn.reasoning_content, false)
+  add_packet(packet_lines, "CONTENT", turn.content, false)
+  add_packet(packet_lines, "REMARK", turn.remark, false)
+
+  -- Context with diffs/repo sub-sections
+  local context_lines = render_value(turn.context, false)
+  if turn.diffs and type(turn.diffs) == "table" and #turn.diffs > 0 then
+    for _, d in ipairs(turn.diffs) do
+      if type(d) == "table" and not is_empty(d.patch) then
+        table.insert(context_lines, "File: " .. tostring(d.file or "unknown"))
+        table.insert(context_lines, "```diff")
+        for _, dl in ipairs(vim.split(tostring(d.patch), "\n")) do table.insert(context_lines, dl) end
+        table.insert(context_lines, "```")
+      end
+    end
+    table.insert(context_lines, "")
+  end
+  if not is_empty(turn.git_root) then
+    table.insert(context_lines, "Root: " .. tostring(turn.git_root))
+    if not is_empty(turn.head_hash) then table.insert(context_lines, "HEAD: " .. tostring(turn.head_hash)) end
+    table.insert(context_lines, "")
+  end
+  if #context_lines > 0 then
+    table.insert(packet_lines, "──── CONTEXT ────")
+    table.insert(packet_lines, "")
+    for _, l in ipairs(context_lines) do table.insert(packet_lines, l) end
+  end
+
+  add_packet(packet_lines, "HISTORY", turn.full_history, true)
+  add_packet(packet_lines, "ERRORS", turn.errors, true)
+  add_packet(packet_lines, "WARNINGS", turn.warnings, true)
+  add_packet(packet_lines, "INFOS", turn.infos, true)
+  add_packet(packet_lines, "COMMANDS", turn.commands, true)
+  add_packet(packet_lines, "USAGE", turn.usage, true)
+
+  add_section("PACKETS", packet_lines, "RummyBlock_CONTEXT", false)
 
   -- 4. Atomic Write (Replace or Append)
   vim.api.nvim_set_option_value("modifiable", true, { buf = buf })
@@ -236,7 +277,7 @@ M.render_turn = function(turn)
       -- Open the CURRENT turn header
       for i = start_line + 1, math.min(start_line + #all_lines, last_line) do
         local text = vim.api.nvim_buf_get_lines(buf, i - 1, i, false)[1]
-        if text and text:match("^## Turn") then
+        if text and text:match("^── Turn") then
           vim.api.nvim_win_set_cursor(0, { i, 0 })
           vim.cmd("normal! zv")
           break

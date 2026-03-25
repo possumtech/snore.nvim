@@ -23,7 +23,7 @@ local success = vim.wait(5000, function()
   local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
   local text = table.concat(lines, "\n")
   -- Check for new section headers OR the presence of model-specific tags
-  if text:match("### SUMMARY") or text:match("### REMARK") or text:match("<known>") then return true end
+  if text:match("─── SUMMARY") or text:match("─── REMARK") or text:match("<known>") then return true end
   return false
 end, 100)
 

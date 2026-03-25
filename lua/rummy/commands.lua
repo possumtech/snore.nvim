@@ -307,7 +307,7 @@ M.setup = function()
 
   vim.api.nvim_create_user_command("RummyDiscover", function()
     require("rummy.client").send("discover", {})
-    vim.notify("Rummy: Discover sent — check /tmp/rummy_client.log for results")
+    vim.notify("Rummy: Discover sent — check " .. require("rummy.config").get("log_path") .. " for results")
   end, {})
 
   vim.api.nvim_create_user_command("RummyModel", function(opts)
@@ -394,7 +394,7 @@ M.setup = function()
   end, {})
 
   vim.api.nvim_create_user_command("RummyPersona", function()
-    local persona_dir = vim.fn.expand("~/.rummy/personas")
+    local persona_dir = require("rummy.config").get("persona_dir")
     if vim.fn.isdirectory(persona_dir) == 0 then
       vim.notify("Rummy: Persona directory not found at " .. persona_dir, vim.log.levels.ERROR)
       return

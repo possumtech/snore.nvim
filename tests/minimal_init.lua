@@ -33,6 +33,6 @@ end
 
 setup_luarocks()
 
--- Load the plugin
-require("rummy").setup()
+-- Load the plugin (port 3045 = dev server)
+require("rummy").setup({ port = 3045 })
 require("rummy").apply_default_keymaps()

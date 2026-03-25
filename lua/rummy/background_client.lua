@@ -2,7 +2,11 @@
 -- Uses Neovim's native vim.loop (libuv) for robust TCP/WebSocket
 -- Communicates via JSON-RPC 2.0
 
-local log_file = io.open("/tmp/rummy_background.log", "a")
+local RUMMY_HOST = os.getenv("RUMMY_HOST") or "127.0.0.1"
+local RUMMY_PORT = tonumber(os.getenv("RUMMY_PORT")) or 3044
+local RUMMY_LOG_PATH = os.getenv("RUMMY_LOG_PATH") or "/tmp/rummy_background.log"
+
+local log_file = io.open(RUMMY_LOG_PATH, "a")
 local function log(msg)
   if log_file then
     log_file:write(os.date("%Y-%m-%d %H:%M:%S ") .. msg .. "\n")
@@ -143,9 +147,9 @@ end
 local function connect()
   if tcp then return end
   tcp = uv.new_tcp()
-  log("Connecting to 127.0.0.1:3045...")
-  
-  tcp:connect("127.0.0.1", 3045, function(err)
+  log("Connecting to " .. RUMMY_HOST .. ":" .. RUMMY_PORT .. "...")
+
+  tcp:connect(RUMMY_HOST, RUMMY_PORT, function(err)
     if err then
       log("Connect error: " .. err)
       emit_error("Connection failed: " .. err .. ". Is the RUMMY server running?")
@@ -157,7 +161,7 @@ local function connect()
     log("Connected. Sending handshake...")
     local key = "dGhlIHNhbXBsZSBub25jZQ=="
     local handshake = "GET / HTTP/1.1\r\n" ..
-                      "Host: 127.0.0.1\r\n" ..
+                      "Host: " .. RUMMY_HOST .. "\r\n" ..
                       "Upgrade: websocket\r\n" ..
                       "Connection: Upgrade\r\n" ..
                       "Sec-WebSocket-Key: " .. key .. "\r\n" ..

@@ -6,13 +6,28 @@ Comprehensive architectural design document for rummy.nvim.
 
 rummy.nvim is a thin Neovim client for the Rummy agent service. All AI logic lives server-side. The plugin handles: user input capture, RPC transport, UI rendering, and local state (labels, context).
 
+### Configuration
+
+```lua
+require("rummy").setup({
+  host = "127.0.0.1",       -- Rummy server host (default: "127.0.0.1")
+  port = 3044,               -- Rummy server port (default: 3044)
+  log_path = "/tmp/rummy_client.log",           -- Client log file (default)
+  background_log_path = "/tmp/rummy_background.log",  -- Background process log (default)
+  persona_dir = "~/.rummy/personas",            -- Persona markdown files (default)
+})
+```
+
+All config values are optional. Omitted keys use defaults. The background process receives `host`, `port`, and `background_log_path` via environment variables (`RUMMY_HOST`, `RUMMY_PORT`, `RUMMY_LOG_PATH`) since it runs as an isolated headless nvim instance.
+
 ### Module Map
 
 | Module | Role |
 |---|---|
-| `init.lua` | Entry point. Calls `commands.setup()`, `ui.setup()`, `events.setup()`. |
+| `init.lua` | Entry point. Passes opts to `config.setup()`, then calls `commands.setup()`, `ui.setup()`, `events.setup()`. |
+| `config.lua` | Centralized configuration with defaults. All modules read from `config.get(key)`. |
 | `client.lua` | RPC client. Spawns background process, sends JSON-RPC 2.0, dispatches responses. |
-| `background_client.lua` | Isolated headless nvim process. WebSocket bridge to Rummy server (port 3045). |
+| `background_client.lua` | Isolated headless nvim process. WebSocket bridge to Rummy server. Reads host/port/log from env vars. |
 | `commands.lua` | All `:Rummy*` and `:AI` command registration. Thin wrappers over `client.send()`. |
 | `ui.lua` | Floating window modal. Markdown rendering with atomic turn replacement and folding. |
 | `storage.lua` | Label↔RunId persistence. JSON file at `stdpath("data")/rummy_labels.json`. |
@@ -474,10 +489,11 @@ After local execution, output is wrapped as:
 
 ### Turn Rendering
 
-Turns are rendered as markdown with hierarchical headers:
-- `# Run: [run_id]` — Level 1, new run boundary
-- `## Turn: [sequence]` — Level 2, individual turn
-- `### [SECTION]` — Level 3, content sections
+Turns are rendered with box-drawing fold markers (collision-proof against markdown content):
+- `━━ [run_title] ━━` — Level 1, new run boundary
+- `── Turn [sequence] ──` — Level 2, individual turn
+- `─── [SECTION] ───` — Level 3, content sections
+- `──── [SUBSECTION] ────` — Level 4 (DIFFS, REPO)
 
 Sections rendered (in order): HEADERS, SYSTEM, CONTEXT, HISTORY, REQUEST (open), REASONING, CONTENT, REMARK, SUMMARY (open), COMMANDS, USAGE.
 
@@ -485,7 +501,7 @@ Extmarks track turn boundaries for atomic in-place replacement on update.
 
 ### Folding
 
-Expression-based (`foldmethod=expr`). On new turn render:
+Expression-based (`foldmethod=expr`). Fold markers use box-drawing characters (`━━`, `──`, `───`, `────`) which never collide with markdown content. On new turn render:
 1. Close all folds (`zM`)
 2. Open current turn header
 3. Open sections marked `open=true` (REQUEST, SUMMARY)

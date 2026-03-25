@@ -20,7 +20,7 @@ local success = vim.wait(30000, function()
   local text = table.concat(lines, "\n")
   local model_name = client.get_model_display()
   -- If we see SUMMARY and we have a model name other than Rummy, we're likely good
-  return text:match("### SUMMARY") and model_name ~= "Rummy"
+  return text:match("─── SUMMARY") and model_name ~= "Rummy"
 end, 100)
 
 if not success then
@@ -73,7 +73,7 @@ local bufnr = vim.fn.bufnr("Rummy History")
 local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
 local turn_0_ok = false
 for _, line in ipairs(lines) do
-  if line:match("## Turn: 0") then
+  if line:match("── Turn 0") then
     turn_0_ok = true
     break
   end

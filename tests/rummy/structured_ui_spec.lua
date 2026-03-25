@@ -27,21 +27,19 @@ describe("rummy.nvim structured turn rendering", function()
     vim.wait(500, function()
       local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
       local buffer_text = table.concat(lines, "\n")
-      return buffer_text:match("## Turn: turn%-456") and 
-             buffer_text:match("### HEADERS") and 
-             buffer_text:match("### ASK") and 
-             buffer_text:match("### REASONING") and 
-             buffer_text:match("### CONTENT") and 
-             buffer_text:match("### USAGE")
+      return buffer_text:match("── Turn turn%-456") and
+             buffer_text:match("─── ASK") and
+             buffer_text:match("─── PACKETS")
     end)
 
     local final_text = table.concat(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), "\n")
-    assert.is_not_nil(final_text:match("## Turn: turn%-456"))
-    assert.is_not_nil(final_text:match("### HEADERS"))
-    assert.is_not_nil(final_text:match("### ASK"))
-    assert.is_not_nil(final_text:match("### REASONING"))
-    assert.is_not_nil(final_text:match("### CONTENT"))
-    assert.is_not_nil(final_text:match("### USAGE"))
+    assert.is_not_nil(final_text:match("── Turn turn%-456"))
+    assert.is_not_nil(final_text:match("─── ASK"))
+    assert.is_not_nil(final_text:match("─── PACKETS"))
+    assert.is_not_nil(final_text:match("──── HEADERS"))
+    assert.is_not_nil(final_text:match("──── REASONING"))
+    assert.is_not_nil(final_text:match("──── CONTENT"))
+    assert.is_not_nil(final_text:match("──── USAGE"))
     
     -- Verify content is present
     assert.is_not_nil(final_text:match("Optimizing the code"), "Request content should be present")
@@ -64,15 +62,16 @@ describe("rummy.nvim structured turn rendering", function()
     ui.render_json_turn("role-run", turn_data)
 
     local text = table.concat(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), "\n")
-    assert.is_not_nil(text:match("## Turn: 5"), "Turn header missing")
-    assert.is_not_nil(text:match("### SYSTEM"), "System section missing")
-    assert.is_not_nil(text:match("Role system prompt"), "System content missing")
-    assert.is_not_nil(text:match("### ASK"), "Ask section missing")
+    assert.is_not_nil(text:match("── Turn 5"), "Turn header missing")
+    assert.is_not_nil(text:match("─── ASK"), "Ask section missing")
     assert.is_not_nil(text:match("Role user prompt"), "Ask content missing")
-    assert.is_not_nil(text:match("### CONTENT"), "Content section missing")
-    assert.is_not_nil(text:match("### REMARK"), "Remark section missing")
-    assert.is_not_nil(text:match("Granular remark"), "Remark content missing")
-    assert.is_not_nil(text:match("### SUMMARY"), "Summary section missing")
+    assert.is_not_nil(text:match("─── SUMMARY"), "Summary section missing")
     assert.is_not_nil(text:match("Concise summary"), "Summary content missing")
+    assert.is_not_nil(text:match("─── PACKETS"), "Packets section missing")
+    assert.is_not_nil(text:match("──── SYSTEM"), "System packet missing")
+    assert.is_not_nil(text:match("Role system prompt"), "System content missing")
+    assert.is_not_nil(text:match("──── CONTENT"), "Content packet missing")
+    assert.is_not_nil(text:match("──── REMARK"), "Remark packet missing")
+    assert.is_not_nil(text:match("Granular remark"), "Remark content missing")
   end)
 end)

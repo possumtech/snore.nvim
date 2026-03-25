@@ -12,6 +12,7 @@
 local M = {}
 local client = require("rummy.client")
 local patch_mod = require("rummy.patch")
+local cfg = require("rummy.config")
 
 local pending = {}     -- array of finding objects from editor/diff
 local current_idx = 0
@@ -23,7 +24,7 @@ local diff_tab = nil   -- dedicated tab for diff review
 local yolo = false     -- auto-accept mode
 
 local function log(msg)
-  local f = io.open("/tmp/rummy_client.log", "a")
+  local f = io.open(cfg.get("log_path"), "a")
   if f then
     f:write(os.date("%Y-%m-%d %H:%M:%S ") .. "DIFF: " .. msg .. "\n")
     f:flush()

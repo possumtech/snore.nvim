@@ -21,7 +21,7 @@ print("--- END DUMP ---")
 
 -- Check for context
 local text = table.concat(lines, "\n")
-if text:match("### CONTEXT") then
+if text:match("─── CONTEXT") then
   print("SUCCESS: CONTEXT FOUND")
 else
   print("FAILURE: CONTEXT MISSING")

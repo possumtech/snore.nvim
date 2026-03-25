@@ -58,7 +58,7 @@ local function wait_for_completion(timeout)
     if bufnr == -1 then return false end
     local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
     local text = table.concat(lines, "\n")
-    return text:match("### SUMMARY") or text:match("### CONTENT")
+    return text:match("─── SUMMARY") or text:match("─── CONTENT")
   end, 200)
 end
 
