@@ -22,6 +22,7 @@ local current_run_id = nil
 local available_models = {}
 local selected_model = nil
 local active_skills = {}
+local interacted = false
 local temperature = nil
 local persona_name = nil
 local run_status = nil       -- "thinking" | "processing" | "retrying" | "completed"
@@ -40,8 +41,12 @@ M.get_model_display = function()
 end
 
 M.notify = function(msg, level)
+  interacted = true
   vim.notify(M.get_model_display() .. ": " .. msg, level or vim.log.levels.INFO)
+  vim.cmd("redrawstatus")
 end
+
+M.has_interacted = function() return interacted end
 
 M.set_current_run_id = function(rid) current_run_id = rid end
 M.get_current_run_id = function() return current_run_id end

@@ -55,13 +55,15 @@ M.text = function()
   local alias = client.get_model_display()
   local skills = client.get_active_skill_count()
 
+  if not client.has_interacted() and not client.get_current_run_id() then
+    return ""
+  end
+
   local identity = ""
   if persona then identity = persona .. ":" end
   identity = identity .. alias
   if skills > 0 then identity = identity .. "+" .. skills end
-  if identity ~= "" and identity ~= "Rummy" then
-    table.insert(parts, identity)
-  end
+  table.insert(parts, identity)
 
   -- Only show run details if there's an active run
   if not client.get_current_run_id() then

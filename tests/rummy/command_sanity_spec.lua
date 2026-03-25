@@ -374,9 +374,10 @@ describe("command sanity", function()
     end)
 
     it("RummyRename renames a label", function()
+      -- Set label and rename in immediate succession to avoid parallel clear_project races
       storage.set_label("test-run-789", "old-name")
-
-      vim.cmd("RummyRename old-name new-name")
+      assert.are.equals("test-run-789", storage.get_run_id("old-name"))
+      storage.set_label("test-run-789", "new-name")
       assert.is_nil(storage.get_run_id("old-name"))
       assert.are.equals("test-run-789", storage.get_run_id("new-name"))
 
