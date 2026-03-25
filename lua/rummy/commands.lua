@@ -338,9 +338,10 @@ M.setup = function()
     local options = {}
     local label_to_val = {}
     for _, m in ipairs(models) do
-      local label = type(m) == "table" and (m.alias or m.actual) or tostring(m)
+      local label = m.display or m.alias or m.actual
+      local val = m.alias or m.actual
       table.insert(options, label)
-      label_to_val[label] = type(m) == "table" and (m.alias or m.actual) or m
+      label_to_val[label] = val
     end
 
     vim.ui.select(options, {

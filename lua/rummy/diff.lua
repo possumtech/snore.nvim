@@ -15,8 +15,11 @@ local patch_mod = require("rummy.patch")
 
 local pending = {}     -- array of finding objects from editor/diff
 local current_idx = 0
-local diff_buf = nil   -- scratch buffer for proposed content
-local diff_win = nil   -- split window for proposed content
+local orig_buf = nil   -- scratch buffer with disk content (left)
+local diff_buf = nil   -- scratch buffer with proposed content (right)
+local orig_win = nil   -- window showing original
+local diff_win = nil   -- window showing proposed
+local diff_tab = nil   -- dedicated tab for diff review
 local yolo = false     -- auto-accept mode
 
 local function log(msg)
@@ -29,14 +32,22 @@ local function log(msg)
 end
 
 local function cleanup()
-  if diff_win and vim.api.nvim_win_is_valid(diff_win) then
-    vim.api.nvim_win_close(diff_win, true)
+  -- Close the diff tab — this closes both windows in it
+  if diff_tab then
+    pcall(vim.cmd, "tabclose " .. vim.api.nvim_tabpage_get_number(diff_tab))
+  end
+  -- Delete scratch buffers
+  if orig_buf and vim.api.nvim_buf_is_valid(orig_buf) then
+    vim.api.nvim_buf_delete(orig_buf, { force = true })
   end
   if diff_buf and vim.api.nvim_buf_is_valid(diff_buf) then
     vim.api.nvim_buf_delete(diff_buf, { force = true })
   end
-  diff_win = nil
+  orig_buf = nil
   diff_buf = nil
+  orig_win = nil
+  diff_win = nil
+  diff_tab = nil
 end
 
 local function resolve(finding, action)
@@ -117,39 +128,44 @@ local function show_current()
       table.remove(proposed_lines)
     end
   else
-    -- Show raw patch if application fails
     proposed_lines = vim.split(finding.patch, "\n")
     vim.notify("Rummy: Patch preview failed: " .. tostring(err), vim.log.levels.WARN)
   end
 
-  -- Open original file
-  if vim.fn.filereadable(abs_path) == 1 then
-    vim.cmd("edit " .. vim.fn.fnameescape(abs_path))
-  else
-    vim.cmd("enew")
-    vim.api.nvim_buf_set_lines(0, 0, -1, false, {})
-    vim.api.nvim_buf_set_name(0, abs_path)
-  end
+  local ft = vim.filetype.match({ filename = file_path }) or ""
+
+  -- Dedicated diff tab — isolated from the user's layout and the modal
+  vim.cmd("tabnew")
+  diff_tab = vim.api.nvim_get_current_tabpage()
+
+  -- Left: fresh scratch buffer with disk content (editable — user does do/dp here)
+  -- Not the user's actual buffer, so their unsaved work is untouched.
+  orig_buf = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_lines(orig_buf, 0, -1, false, original_lines)
+  vim.api.nvim_buf_set_name(orig_buf, "rummy://original/" .. vim.fn.fnamemodify(file_path, ":t"))
+  vim.api.nvim_set_option_value("buftype", "nofile", { buf = orig_buf })
+  vim.api.nvim_set_option_value("filetype", ft, { buf = orig_buf })
+  vim.api.nvim_win_set_buf(0, orig_buf)
+  orig_win = vim.api.nvim_get_current_win()
   vim.cmd("diffthis")
 
-  -- Create scratch buffer with proposed content
+  -- Right: scratch buffer with proposed content (read-only reference)
   diff_buf = vim.api.nvim_create_buf(false, true)
   vim.api.nvim_buf_set_lines(diff_buf, 0, -1, false, proposed_lines)
   vim.api.nvim_buf_set_name(diff_buf, "rummy://proposed/" .. vim.fn.fnamemodify(file_path, ":t"))
   vim.api.nvim_set_option_value("buftype", "nofile", { buf = diff_buf })
   vim.api.nvim_set_option_value("modifiable", false, { buf = diff_buf })
-  vim.api.nvim_set_option_value("filetype", vim.filetype.match({ filename = file_path }) or "", { buf = diff_buf })
+  vim.api.nvim_set_option_value("filetype", ft, { buf = diff_buf })
 
-  -- Vertical split with proposed
   vim.cmd("vertical rightbelow sbuffer " .. diff_buf)
   diff_win = vim.api.nvim_get_current_win()
   vim.cmd("diffthis")
 
-  -- Back to original
-  vim.cmd("wincmd p")
+  -- Focus the original (left) — that's where the user works
+  vim.api.nvim_set_current_win(orig_win)
 
   vim.notify(string.format(
-    "Rummy: Diff %d/%d — %s [<leader>ay accept, <leader>an reject]",
+    "Rummy: Diff %d/%d — %s  |  do=obtain  dp=put  ]c/[c=nav  <leader>ay=accept  <leader>an=reject",
     current_idx, #pending, file_path
   ))
 end
@@ -176,6 +192,15 @@ M.push = function(params)
     runId = params.runId,
   }
   log("PUSH: findingId=" .. tostring(finding.findingId) .. " file=" .. tostring(finding.file))
+
+  -- Server-signaled error on this finding (e.g. ambiguous SEARCH block)
+  if params.error and params.error ~= vim.NIL then
+    log("FINDING ERROR: " .. tostring(params.error))
+    vim.notify("Rummy: Finding error on " .. tostring(finding.file) .. ": " .. tostring(params.error), vim.log.levels.ERROR)
+    resolve(finding, "rejected")
+    return
+  end
+
   table.insert(pending, finding)
 
   if yolo then
@@ -200,8 +225,27 @@ M.accept = function()
     return
   end
   local finding = pending[current_idx]
-  local ok = apply_patch_to_file(finding)
-  resolve(finding, ok and "accepted" or "rejected")
+
+  if orig_buf and vim.api.nvim_buf_is_valid(orig_buf) then
+    -- Write the scratch buffer's content to disk — preserves do/dp edits
+    local abs_path = vim.fn.fnamemodify(finding.file, ":p")
+    local dir = vim.fn.fnamemodify(abs_path, ":h")
+    vim.fn.mkdir(dir, "p")
+    local lines = vim.api.nvim_buf_get_lines(orig_buf, 0, -1, false)
+    vim.fn.writefile(lines, abs_path)
+    -- Reload the user's actual buffer if they had one open
+    local user_buf = vim.fn.bufnr(abs_path)
+    if user_buf ~= -1 then
+      vim.api.nvim_buf_call(user_buf, function() vim.cmd("edit!") end)
+    end
+    log("ACCEPTED (buffer write): " .. finding.file)
+    resolve(finding, "accepted")
+  else
+    -- Fallback: apply patch directly (no diff tab open, e.g. yolo or programmatic)
+    local ok = apply_patch_to_file(finding)
+    resolve(finding, ok and "accepted" or "rejected")
+  end
+
   cleanup()
   advance()
 end
@@ -211,6 +255,7 @@ M.reject = function()
     vim.notify("Rummy: No pending finding", vim.log.levels.WARN)
     return
   end
+  -- Scratch buffers are throwaway — just close and resolve
   resolve(pending[current_idx], "rejected")
   cleanup()
   advance()

@@ -217,7 +217,7 @@ M.render_turn = function(turn)
   vim.api.nvim_set_option_value("modifiable", false, { buf = buf })
 
   -- 5. Atomic Folding & Focus
-  if win_id and vim.api.nvim_win_is_valid(win_id) then
+  if win_id and vim.api.nvim_win_is_valid(win_id) and vim.api.nvim_win_get_buf(win_id) == buf then
     local display = client.get_model_display()
     local title = string.format(" %s: Turn %s ", tostring(display), tostring(turn.display_id or turn.id))
     vim.api.nvim_win_set_config(win_id, { title = title, title_pos = "center" })
@@ -227,42 +227,40 @@ M.render_turn = function(turn)
       vim.wo.foldmethod = "expr"
       vim.wo.foldexpr = "v:lua.RummyFoldExpr(v:lnum)"
       vim.wo.foldenable = true
-      
-      -- Recalculate all folds
       vim.cmd("normal! zx")
-      
-      -- Close all folds first
       vim.cmd("normal! zM")
-      
-      -- 1. If there is previous history, ensure it stays closed
-      -- (zM already closed it, and we only open what we need)
 
-      -- 2. Open the CURRENT turn header (Level 2)
-      local current_turn_header_line = start_line + 3 -- Adjust for Run header
-      if start_line == 0 then current_turn_header_line = 3 end
-      
-      -- Robustly find the turn header
-      for i = start_line + 1, start_line + #all_lines do
-        local line = vim.api.nvim_buf_get_lines(buf, i-1, i, false)[1]
-        if line and line:match("^## Turn") then
-          vim.api.nvim_win_set_cursor(win_id, { i, 0 })
+      -- Use search-based cursor placement — immune to off-by-one and stale line counts
+      local last_line = vim.api.nvim_buf_line_count(buf)
+
+      -- Open the CURRENT turn header
+      for i = start_line + 1, math.min(start_line + #all_lines, last_line) do
+        local text = vim.api.nvim_buf_get_lines(buf, i - 1, i, false)[1]
+        if text and text:match("^## Turn") then
+          vim.api.nvim_win_set_cursor(0, { i, 0 })
           vim.cmd("normal! zv")
           break
         end
       end
 
-      -- 3. Open the main interaction sections (Level 3)
+      -- Open sections marked open (REQUEST, SUMMARY, etc.)
       for _, m in ipairs(hl_marks) do
         if m.open then
-          local abs_line = start_line + m.start + 1
-          vim.api.nvim_win_set_cursor(win_id, { abs_line, 0 })
-          vim.cmd("normal! zv")
+          local target = start_line + m.start + 1
+          if target >= 1 and target <= last_line then
+            vim.api.nvim_win_set_cursor(0, { target, 0 })
+            vim.cmd("normal! zv")
+          end
         end
       end
 
+      -- Final focus position
       if focus_lnum then
-        vim.api.nvim_win_set_cursor(win_id, { start_line + focus_lnum + 1, 0 })
-        vim.cmd("normal! zv")
+        local target = start_line + focus_lnum + 1
+        if target >= 1 and target <= last_line then
+          vim.api.nvim_win_set_cursor(0, { target, 0 })
+          vim.cmd("normal! zv")
+        end
       end
     end)
   end

@@ -241,8 +241,7 @@ Client (client.lua) → JSON-RPC over stdin/stdout → Background process (backg
 | `ui/render` | Streaming output fragments. | Renders in history modal | ✓ |
 | `ui/notify` | Toast notifications (text + level). | `vim.notify` | ✓ |
 | `editor/diff` | `findingId`, `type`, `file`, `patch` (udiff). One per proposed edit, arrives during turn. | Queues finding, opens vim diff split (or auto-applies in yolo mode) | ✓ |
-
-**Not in discover but handled**: `run/step/user_prompt` — prompts user via `vim.ui.input`, sends `run/step/response` back.
+| `ui/prompt` | `findingId`, `question`, `options` (string array). Model asks user a question. | Presents `vim.ui.select` with options + "Other - Open Response". Resolves via `run/resolve` with `category: "notification"`, `id: findingId`, `action: "responded"`, `answer: choice`. | ✓ |
 
 ### Turn Object Schema (from live capture)
 
@@ -254,7 +253,7 @@ Assistant fields: `content`, `reasoning_content`, `todo`, `next_todo`, `known`, 
 
 | Original method | Response handling |
 |---|---|
-| `INIT` | Extracts `model.alias`/`model.actual` for display. Extracts `availableModels` or `models` into cache. |
+| `INIT` | Marks client as initialized. No model data extracted — model display is set by `run/step/completed` and `run/progress` notifications. |
 | `GETMODELS` | Stores `result` directly as available models cache. |
 | Others | Reads `result.status`. `"proposed"` status means findings need resolution; `result.proposed` array lists them. |
 
@@ -278,6 +277,17 @@ The server does not touch files or execute commands. The client is the execution
 ```
 8. `action` values: `"accepted"`, `"rejected"`, `"modified"`. For commands: also include `output` and `isError`.
 9. After last finding is resolved, server auto-resumes the run and may produce more turns
+
+### `ui/prompt` Notification Payload
+
+```json
+{ "findingId": 1, "question": "What type of poem?", "options": [{ "label": "Haiku", "description": "Short uplifting haiku" }, { "label": "Other", "description": "None of the above." }], "runId": "..." }
+```
+
+Options are `{ label, description }` objects. Client extracts `label` for display in `vim.ui.select`. If the server doesn't include an "Other" option, the client appends one. Selecting "Other" opens `vim.ui.input` for freeform text. Resolution:
+```json
+{ "runId": "...", "resolution": { "category": "notification", "id": <findingId>, "action": "responded", "answer": "Haiku" } }
+```
 
 ### `editor/diff` Notification Payload
 
@@ -330,7 +340,7 @@ Managed as module-level locals in `client.lua`:
 | `project_path` | string/nil | Absolute path of current project |
 | `model_display` | string | Current model display name (alias or actual) |
 | `current_run_id` | string/nil | Active run identifier |
-| `available_models` | table | Cached model list from server |
+| `available_models` | table | Cached model list from `getModels` RPC. Each entry: `{ alias, actual, display, description?, target? }` |
 | `selected_model` | string/nil | Model chosen via `RummyModel`. Consumed (set to nil) on next `ask`/`act`, which sends `model` + `reset=true` to start a new run. |
 
 Managed as module-level field in `commands.lua`:
@@ -486,6 +496,8 @@ Expression-based (`foldmethod=expr`). On new turn render:
 ## Model Selection Design
 
 **Principle**: A model is a property of a run. Changing models means starting a new run.
+
+**Canonical model schema**: `{ alias, actual, display, description?, target? }`. `alias` is the value sent in RPC params. `display` is the human-readable picker label. `actual` is the underlying provider model identifier. Both `getModels` responses and `turn.model` in notifications use this schema.
 
 **Flow**:
 1. `:AI/model` (no args) → picker from `available_models` cache

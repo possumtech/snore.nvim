@@ -84,16 +84,7 @@ local function start_background_job()
             
             log("DISPATCH response: method=" .. method .. " id=" .. tostring(payload.id))
             if method == "INIT" then
-              local model_info = (type(result.model) == "table") and result.model or {}
-              local display = model_info.alias or model_info.actual or result.model_display or result.modelDisplay or result.model
-              if display and display ~= vim.NIL and display ~= "" then
-                model_display = tostring(display)
-              end
-              if result.availableModels then
-                available_models = result.availableModels
-              elseif result.models then
-                available_models = result.models
-              end
+              log("INIT: project initialized")
             elseif method == "GETMODELS" then
               available_models = result
             elseif method == "DISCOVER" then
@@ -148,9 +139,40 @@ local function start_background_job()
                 end
                 require("rummy.ui").render_json_turn(params.runId, params.turn)
               end
-            elseif method == "run/step/user_prompt" then
-              vim.ui.input({ prompt = M.get_model_display() .. " prompt: ", default = params.default or "" }, function(input)
-                M.send("run/step/response", { runId = params.runId, response = input or "" })
+            elseif method == "ui/prompt" then
+              local raw_options = params.options or {}
+              local labels = {}
+              for _, opt in ipairs(raw_options) do
+                table.insert(labels, opt.label)
+              end
+              -- Always ensure an open response escape hatch
+              if not vim.tbl_contains(labels, "Other") then
+                table.insert(labels, "Other")
+              end
+
+              local function send_answer(answer)
+                M.send("run/resolve", {
+                  runId = params.runId or current_run_id,
+                  resolution = {
+                    category = "notification",
+                    id = params.findingId,
+                    action = "responded",
+                    answer = answer,
+                  },
+                })
+              end
+
+              vim.ui.select(labels, {
+                prompt = M.get_model_display() .. ": " .. (params.question or "?"),
+              }, function(choice)
+                if not choice then return end
+                if choice == "Other" then
+                  vim.ui.input({ prompt = M.get_model_display() .. ": " }, function(input)
+                    if input then send_answer(input) end
+                  end)
+                else
+                  send_answer(choice)
+                end
               end)
             elseif method == "run/progress" then
               -- Update status bar or temporary UI

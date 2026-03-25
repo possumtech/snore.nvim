@@ -45,4 +45,43 @@ describe("rummy.nvim ui/run rendering", function()
     end
     assert.is_true(found_turn_hl, "Extmark for Turn header background must be present")
   end)
+
+  it("does not crash when rendering multiple turns with open sections", function()
+    vim.cmd("RummyToggle")
+
+    -- Render two turns back-to-back to exercise append path + folding
+    for i = 0, 2 do
+      assert.has_no.errors(function()
+        ui.render_json_turn("run-multi", {
+          sequence = i,
+          system = "System prompt " .. i,
+          user = "User request " .. i,
+          assistant = {
+            content = "Response " .. i,
+            summary = "Summary " .. i,
+          },
+          usage = { prompt_tokens = 100, completion_tokens = 50 },
+        })
+      end)
+    end
+
+    local bufnr = vim.fn.bufnr("Rummy History")
+    local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+    local turn_count = 0
+    for _, l in ipairs(lines) do
+      if l:match("^## Turn") then turn_count = turn_count + 1 end
+    end
+    assert.are.equals(3, turn_count, "All 3 turns should be rendered")
+  end)
+
+  it("does not crash when rendering a turn without the modal open", function()
+    -- No RummyToggle — modal not open
+    assert.has_no.errors(function()
+      ui.render_json_turn("run-no-modal", {
+        sequence = 0,
+        user = "Question",
+        assistant = { content = "Answer", summary = "Done" },
+      })
+    end)
+  end)
 end)
