@@ -72,6 +72,12 @@ M.delete_label = function(label)
   end
 end
 
+M.clear_project = function()
+  local data = load_all()
+  data[get_project_key()] = nil
+  save_all(data)
+end
+
 M.generate_auto_label = function(model_alias, is_fork, parent_id)
   local data = load_all()
   local pk = get_project_key()

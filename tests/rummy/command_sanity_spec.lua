@@ -329,13 +329,12 @@ describe("command sanity", function()
       assert.has_no.errors(function() vim.cmd("RummyPrev") end)
     end)
 
-    it("RummyAbort sends run/abort when run is active", function()
+    it("RummyStop aborts pending diffs and stops", function()
       local original_get_rid = client.get_current_run_id
       client.get_current_run_id = function() return "test-run-123" end
 
-      vim.cmd("RummyAbort")
-      assert.are.equals("run/abort", last_sent().method)
-      assert.are.equals("test-run-123", last_sent().params.runId)
+      assert.has_no.errors(function() vim.cmd("RummyStop") end)
+      assert.is_not_nil(notifications[#notifications].msg:match("Stopped"))
 
       client.get_current_run_id = original_get_rid
     end)

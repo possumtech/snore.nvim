@@ -20,6 +20,16 @@ M.setup = function()
   map_if_empty("n", "<leader>ap", ":RummyPersona<CR>", "Rummy: Select Persona")
   map_if_empty("n", "<leader>am", ":RummyModel<CR>", "Rummy: Select Model")
 
+  -- Run Management
+  map_if_empty("n", "<leader>ar", ":RummyRuns<CR>", "Rummy: Switch Run")
+  map_if_empty("n", "<leader>aM", ":RummyRename ", "Rummy: Rename Run")
+  map_if_empty("n", "<leader>as", ":RummySkill<CR>", "Rummy: Toggle Skills")
+  map_if_empty("n", "<leader>aY", ":RummyYolo<CR>", "Rummy: Toggle Yolo")
+
+  -- Temperature
+  map_if_empty("n", "<leader>a<Up>", ":RummyTempUp<CR>", "Rummy: Temperature Up")
+  map_if_empty("n", "<leader>a<Down>", ":RummyTempDown<CR>", "Rummy: Temperature Down")
+
   -- Context Management
   map_if_empty("n", "<leader>aA", ":RummyActive<CR>", "Rummy: Set Active")
   map_if_empty("n", "<leader>aI", ":RummyIgnore<CR>", "Rummy: Set Ignored")

@@ -47,6 +47,9 @@ local function build_request_params(opts)
     params.reset = true
   end
 
+  local temp = client.get_temperature()
+  if temp then params.temperature = temp end
+
   return params
 end
 
@@ -383,10 +386,6 @@ M.setup = function()
     require("rummy.diff").prev()
   end, {})
 
-  vim.api.nvim_create_user_command("RummyAbort", function()
-    require("rummy.diff").abort()
-  end, {})
-
   vim.api.nvim_create_user_command("RummyYolo", function()
     local diff = require("rummy.diff")
     diff.set_yolo(not diff.is_yolo())
@@ -397,7 +396,9 @@ M.setup = function()
     if not names then return end
     vim.ui.select(names, { prompt = "Select Rummy Persona:" }, function(choice)
       if not choice then return end
-      require("rummy.client").send("persona", { text = read_md_file(name_to_path, choice) })
+      local client = require("rummy.client")
+      client.send("persona", { text = read_md_file(name_to_path, choice) })
+      client.set_persona_name(choice)
       vim.notify("Rummy: Persona set to '" .. choice .. "'", vim.log.levels.INFO)
     end)
   end, {})
@@ -468,8 +469,25 @@ M.setup = function()
   end, {})
 
   vim.api.nvim_create_user_command("RummyStop", function()
+    require("rummy.diff").abort()
     require("rummy.client").stop()
     vim.notify("Rummy: Stopped", vim.log.levels.INFO)
+  end, {})
+
+  vim.api.nvim_create_user_command("RummyTempUp", function()
+    local client = require("rummy.client")
+    local t = client.get_temperature() or 1.0
+    t = math.min(2.0, math.floor((t + 0.1) * 10 + 0.5) / 10)
+    client.set_temperature(t)
+    vim.notify("Rummy: Temperature " .. string.format("%.1f", t), vim.log.levels.INFO)
+  end, {})
+
+  vim.api.nvim_create_user_command("RummyTempDown", function()
+    local client = require("rummy.client")
+    local t = client.get_temperature() or 1.0
+    t = math.max(0.0, math.floor((t - 0.1) * 10 + 0.5) / 10)
+    client.set_temperature(t)
+    vim.notify("Rummy: Temperature " .. string.format("%.1f", t), vim.log.levels.INFO)
   end, {})
 
   -- Context management via Pattern-based Actions
@@ -573,7 +591,7 @@ M.setup = function()
           reject = "RummyReject",
           next = "RummyNext",
           prev = "RummyPrev",
-          abort = "RummyAbort",
+          abort = "RummyStop",
           yolo = "RummyYolo",
         }
         local cmd_name = mapping[sub] or ("Rummy" .. sub:sub(1, 1):upper() .. sub:sub(2))
