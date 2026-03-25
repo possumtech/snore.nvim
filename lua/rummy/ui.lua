@@ -321,7 +321,7 @@ end
 M.show_run = function(run_id)
   local turns = run_history[run_id]
   if not turns or #turns == 0 then
-    vim.notify("Rummy: No history for this run", vim.log.levels.INFO)
+    require("rummy.client").notify("No history for this run")
     return
   end
   clear_buffer()

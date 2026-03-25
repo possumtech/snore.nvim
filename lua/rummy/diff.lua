@@ -78,7 +78,7 @@ local function apply_patch_to_file(finding)
   local new_content, err = patch_mod.apply_patch(original, patch_text)
   if not new_content then
     log("PATCH FAILED: " .. tostring(err))
-    vim.notify("Rummy: Patch failed for " .. file_path .. ": " .. tostring(err), vim.log.levels.ERROR)
+    require("rummy.client").notify("Patch failed for " .. file_path .. ": " .. tostring(err), vim.log.levels.ERROR)
     return false
   end
 
@@ -130,7 +130,7 @@ local function show_current()
     end
   else
     proposed_lines = vim.split(finding.patch, "\n")
-    vim.notify("Rummy: Patch preview failed: " .. tostring(err), vim.log.levels.WARN)
+    require("rummy.client").notify("Patch preview failed: " .. tostring(err), vim.log.levels.WARN)
   end
 
   local ft = vim.filetype.match({ filename = file_path }) or ""
@@ -165,10 +165,10 @@ local function show_current()
   -- Focus the original (left) — that's where the user works
   vim.api.nvim_set_current_win(orig_win)
 
-  vim.notify(string.format(
-    "Rummy: Diff %d/%d — %s  |  do=obtain  dp=put  ]c/[c=nav  <leader>ay=accept  <leader>an=reject",
+  require("rummy.client").notify(string.format(
+    "Diff %d/%d — %s  |  do=obtain  dp=put  ]c/[c=nav  <leader>ay=accept  <leader>an=reject",
     current_idx, #pending, file_path
-  ), vim.log.levels.INFO)
+  ))
 end
 
 local function advance()
@@ -179,7 +179,7 @@ local function advance()
     cleanup()
     pending = {}
     current_idx = 0
-    vim.notify("Rummy: All findings resolved", vim.log.levels.INFO)
+    require("rummy.client").notify("All findings resolved", vim.log.levels.INFO)
   end
 end
 
@@ -197,7 +197,7 @@ M.push = function(params)
   -- Server-signaled error on this finding (e.g. ambiguous SEARCH block)
   if params.error and params.error ~= vim.NIL then
     log("FINDING ERROR: " .. tostring(params.error))
-    vim.notify("Rummy: Finding error on " .. tostring(finding.file) .. ": " .. tostring(params.error), vim.log.levels.ERROR)
+    require("rummy.client").notify("Finding error on " .. tostring(finding.file) .. ": " .. tostring(params.error), vim.log.levels.ERROR)
     resolve(finding, "rejected")
     return
   end
@@ -208,7 +208,7 @@ M.push = function(params)
     -- Auto-apply and resolve immediately
     local ok = apply_patch_to_file(finding)
     resolve(finding, ok and "accepted" or "rejected")
-    vim.notify("Rummy [yolo]: " .. (ok and "Applied" or "Failed") .. " " .. tostring(finding.file), vim.log.levels.INFO)
+    require("rummy.client").notify("[yolo] " .. (ok and "Applied" or "Failed") .. " " .. tostring(finding.file))
     return
   end
 
@@ -216,13 +216,13 @@ M.push = function(params)
     current_idx = 1
     vim.schedule(function() show_current() end)
   else
-    vim.notify(string.format("Rummy: Queued finding (%d pending)", #pending - current_idx + 1), vim.log.levels.INFO)
+    require("rummy.client").notify(string.format("Queued finding (%d pending)", #pending - current_idx + 1))
   end
 end
 
 M.accept = function()
   if current_idx < 1 or current_idx > #pending then
-    vim.notify("Rummy: No pending finding", vim.log.levels.WARN)
+    require("rummy.client").notify("No pending finding", vim.log.levels.WARN)
     return
   end
   local finding = pending[current_idx]
@@ -253,7 +253,7 @@ end
 
 M.reject = function()
   if current_idx < 1 or current_idx > #pending then
-    vim.notify("Rummy: No pending finding", vim.log.levels.WARN)
+    require("rummy.client").notify("No pending finding", vim.log.levels.WARN)
     return
   end
   -- Scratch buffers are throwaway — just close and resolve
@@ -270,7 +270,7 @@ M.abort = function()
   cleanup()
   pending = {}
   current_idx = 0
-  vim.notify("Rummy: Run aborted, all findings discarded", vim.log.levels.INFO)
+  require("rummy.client").notify("Run aborted, all findings discarded", vim.log.levels.INFO)
 end
 
 M.next = function()
@@ -278,7 +278,7 @@ M.next = function()
     current_idx = current_idx + 1
     show_current()
   else
-    vim.notify("Rummy: No more findings", vim.log.levels.INFO)
+    require("rummy.client").notify("No more findings", vim.log.levels.INFO)
   end
 end
 
@@ -287,13 +287,13 @@ M.prev = function()
     current_idx = current_idx - 1
     show_current()
   else
-    vim.notify("Rummy: At first finding", vim.log.levels.INFO)
+    require("rummy.client").notify("At first finding", vim.log.levels.INFO)
   end
 end
 
 M.set_yolo = function(enabled)
   yolo = enabled
-  vim.notify("Rummy: Yolo mode " .. (enabled and "ON" or "OFF"), vim.log.levels.INFO)
+  require("rummy.client").notify("Yolo mode " .. (enabled and "ON" or "OFF"), vim.log.levels.INFO)
 end
 
 M.is_yolo = function() return yolo end

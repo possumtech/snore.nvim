@@ -39,10 +39,17 @@ M.get_model_display = function()
   return model_display
 end
 
+M.notify = function(msg, level)
+  vim.notify(M.get_model_display() .. ": " .. msg, level or vim.log.levels.INFO)
+end
+
 M.set_current_run_id = function(rid) current_run_id = rid end
 M.get_current_run_id = function() return current_run_id end
 M.get_available_models = function() return available_models end
-M.set_selected_model = function(model) selected_model = model end
+M.set_selected_model = function(model)
+  selected_model = model
+  if model then model_display = tostring(model) end
+end
 M.consume_selected_model = function()
   local m = selected_model
   selected_model = nil
@@ -175,11 +182,14 @@ local function handle_run_completed(params, payload)
 
   run_turn = turn.sequence or run_turn
   run_status = "completed"
-  local next_todo = assistant.next_todo
-  if next_todo and type(next_todo) == "table" and next_todo.text then
-    run_status_text = next_todo.text
-  elseif assistant.summary and assistant.summary ~= vim.NIL and assistant.summary ~= "" then
+  -- Prefer summary (final answer) over next_todo (plan for next turn)
+  if assistant.summary and assistant.summary ~= vim.NIL and assistant.summary ~= "" then
     run_status_text = tostring(assistant.summary)
+  else
+    local next_todo = assistant.next_todo
+    if next_todo and type(next_todo) == "table" and next_todo.text then
+      run_status_text = next_todo.text
+    end
   end
 
   if assistant.summary and assistant.summary ~= vim.NIL and assistant.summary ~= "" then
