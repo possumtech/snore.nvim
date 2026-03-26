@@ -25,7 +25,7 @@ All config values are optional. Omitted keys use defaults. The background proces
 
 | Module | Role |
 |---|---|
-| `init.lua` | Entry point. Passes opts to `config.setup()`, then calls `commands.setup()`, `ui.setup()`, `events.setup()`. |
+| `init.lua` | Entry point. Passes opts to `config.setup()`, then calls `storage.clear_project()`, `commands.setup()`, `ui.setup()`, `statusline.setup_highlights()`. |
 | `config.lua` | Centralized configuration with defaults. All modules read from `config.get(key)`. |
 | `client.lua` | RPC client. Spawns background process, sends JSON-RPC 2.0, dispatches responses. |
 | `background_client.lua` | Isolated headless nvim process. WebSocket bridge to Rummy server. Reads host/port/log from env vars. |
@@ -36,7 +36,7 @@ All config values are optional. Omitted keys use defaults. The background proces
 | `keymaps.lua` | Polite default keybindings. Only applied on explicit `apply_default_keymaps()`. |
 | `diff.lua` | Finding resolution engine. Receives `editor/diff` notifications, presents vim diff splits, applies udiff patches, sends `run/resolve`. Supports yolo (auto-accept) mode. |
 | `patch.lua` | Unified diff parser and applicator. Parses `@@ -a,b +c,d @@` hunks, applies to file content. |
-| `events.lua` | Reserved stub. Empty `setup()`. |
+| `statusline.lua` | Statusline provider. Returns formatted string with run alias, tokens, cost, status, temperature, yolo. |
 
 ### Logging
 
@@ -99,7 +99,7 @@ All config values are optional. Omitted keys use defaults. The background proces
 | **Meta** |
 | `RummyInit` | 0 | — | — | Initialize project connection |
 | `RummyPing` | 0 | — | — | Ping the server |
-| `RummyAbort` | 0 | — | — | Discard all unresolved findings and abort the run. |
+| `RummyStop` | 0 | — | — | Abort pending diffs and stop the background process. |
 | `RummyDiscover` | 0 | — | — | Request server capabilities, log to configured log path. |
 
 ---
@@ -204,7 +204,7 @@ Explicit mapping in `commands.lua`. Unmatched subcommands fall through to `Rummy
 | `AI/prev` | `RummyPrev` |
 | `AI/skill` | `RummySkill` |
 | `AI/yolo` | `RummyYolo` |
-| `AI/abort` | `RummyAbort` |
+| `AI/abort` | `RummyStop` |
 | `AI/discover` | `RummyDiscover` |
 
 ---
@@ -213,7 +213,7 @@ Explicit mapping in `commands.lua`. Unmatched subcommands fall through to `Rummy
 
 ### Transport
 
-Client (client.lua) → JSON-RPC over stdin/stdout → Background process (background_client.lua) → WebSocket (RFC 6455) → Rummy server (port 3045).
+Client (client.lua) → JSON-RPC over stdin/stdout → Background process (background_client.lua) → WebSocket (RFC 6455) → Rummy server (default port 3044, configurable).
 
 ### JSON-RPC 2.0 Messages
 

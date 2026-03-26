@@ -2,7 +2,7 @@
 
 ## Principles
 
-* Lean Neovim client — all AI logic lives server-side (Rummy service, port 3045)
+* Lean Neovim client — all AI logic lives server-side (Rummy service, default port 3044)
 * Polite keybindings — never imposed, only on explicit `apply_default_keymaps()`
 * Built in coordination with the Rummy service — expect the server API to evolve
 * Robust unit, integration, and e2e testing (no mocking on e2e)
@@ -34,7 +34,7 @@
 - [x] Finding resolution protocol: `editor/diff` → `diff.push` → vim diff split → `run/resolve`
 - [x] `patch.lua`: udiff parser and applicator
 - [x] Yolo mode: `RummyYolo` / `AI/yolo` toggles auto-accept
-- [x] `RummyAbort` / `AI/abort` → sends `run/abort` to discard all unresolved findings
+- [x] `RummyStop` / `AI/abort` → aborts pending diffs and stops background process (client-side only)
 - [x] `RummyDiscover` / `AI/discover` → fetches and logs server capabilities
 - [x] Act response handling: detects `status: "proposed"` with findings count
 - [x] `editor/diff` payloads confirmed: `{ findingId, type, file, patch, error, warning, runId }`

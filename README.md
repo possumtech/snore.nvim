@@ -206,7 +206,7 @@ Labels persist in `stdpath("data")/rummy_labels.json` across Neovim restarts.
 |---|---|---|
 | `RummyInit` | `:AI/init` | Initialize project connection |
 | `RummyPing` | `:AI/ping` | Ping the server |
-| `RummyAbort` | `:AI/abort` | Discard all unresolved findings and abort the run |
+| `RummyStop` | `:AI/abort` | Abort pending diffs and stop background process |
 | `RummyDiscover` | `:AI/discover` | Request server capabilities |
 
 ## Keybindings
