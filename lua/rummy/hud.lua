@@ -9,6 +9,7 @@ local HUD_DURATION_MS = 3000
 
 -- Signs for file visibility
 local sign_group = "RummySigns"
+local buf_visibility = {} -- bufnr → visibility string
 
 M.setup_highlights = function()
   local function hl(name, opts)
@@ -46,7 +47,13 @@ end
 -- Set sign on current buffer by visibility name
 M.mark_buffer = function(visibility, bufnr)
   bufnr = bufnr or vim.api.nvim_get_current_buf()
+  buf_visibility[bufnr] = visibility
   M.set_sign(bufnr, visibility)
+end
+
+-- Get visibility for a buffer (nil if unknown)
+M.get_buffer_visibility = function(bufnr)
+  return buf_visibility[bufnr or vim.api.nvim_get_current_buf()]
 end
 
 -- HUD popup: small floating window, bottom-right, auto-dismiss
@@ -71,25 +78,50 @@ M.show = function(text, duration_ms)
   if not text or text == "" then return end
 
   duration_ms = duration_ms or HUD_DURATION_MS
-  local max_width = 40
-  if #text > max_width then text = text:sub(1, max_width - 1) .. "…" end
+  local max_width = 80
+  local inner_width = max_width - 2
+
+  -- Word-wrap into lines that fit
+  local lines = {}
+  local remaining = text
+  while #remaining > inner_width do
+    local break_at = remaining:sub(1, inner_width):match(".*()%s") or inner_width
+    table.insert(lines, " " .. remaining:sub(1, break_at):gsub("%s+$", "") .. " ")
+    remaining = remaining:sub(break_at + 1):gsub("^%s+", "")
+  end
+  if #remaining > 0 then
+    table.insert(lines, " " .. remaining .. " ")
+  end
+
+  -- Pad all lines to equal width for clean box
+  local widest = 0
+  for _, l in ipairs(lines) do
+    if #l > widest then widest = #l end
+  end
+  for i, l in ipairs(lines) do
+    lines[i] = l .. string.rep(" ", widest - #l)
+  end
 
   hud_buf = vim.api.nvim_create_buf(false, true)
-  vim.api.nvim_buf_set_lines(hud_buf, 0, -1, false, { " " .. text .. " " })
+  vim.api.nvim_buf_set_lines(hud_buf, 0, -1, false, lines)
   vim.api.nvim_set_option_value("buftype", "nofile", { buf = hud_buf })
 
-  local width = #text + 2
-  local row = vim.o.lines - 4
-  local col = vim.o.columns - width - 2
+  local width = math.min(widest, max_width)
+  local height = #lines
+  local row = vim.o.lines - height - 4
+  local col = vim.o.columns - width - 4
 
+  local title = " " .. client.get_model_display() .. " "
   hud_win = vim.api.nvim_open_win(hud_buf, false, {
     relative = "editor",
     width = width,
-    height = 1,
+    height = height,
     row = row,
     col = col,
     style = "minimal",
     border = "rounded",
+    title = title,
+    title_pos = "center",
     focusable = false,
     noautocmd = true,
   })

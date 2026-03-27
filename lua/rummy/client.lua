@@ -125,6 +125,18 @@ vim.api.nvim_create_autocmd("VimLeavePre", {
   group = augroup,
   callback = function() M.stop() end,
 })
+vim.api.nvim_create_autocmd("BufEnter", {
+  group = augroup,
+  callback = function()
+    if not interacted or not is_initialized then return end
+    local name = vim.api.nvim_buf_get_name(0)
+    if name == "" or not M.is_project_file(name) then return end
+    local hud = require("rummy.hud")
+    if not hud.get_buffer_visibility() then
+      M.send("fileStatus", { path = M.get_relative_path(name) })
+    end
+  end,
+})
 
 local function clear_status()
   vim.schedule(function() vim.api.nvim_echo({{ "" }}, false, {}) end)
@@ -154,6 +166,23 @@ local function handle_response(payload)
     available_models = result
   elseif method == "DISCOVER" then
     log("DISCOVER: " .. vim.json.encode(result))
+  elseif method == "FILESTATUS" then
+    vim.schedule(function()
+      local vis = result.visibility
+      if vis then
+        local path = result.path
+        local hud = require("rummy.hud")
+        for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+          if vim.api.nvim_buf_is_loaded(buf) then
+            local name = M.get_relative_path(vim.api.nvim_buf_get_name(buf))
+            if name == path then
+              hud.mark_buffer(vis, buf)
+            end
+          end
+        end
+      end
+      redraw_statusline()
+    end)
   elseif result.status then
     log("STATUS: " .. tostring(result.status) .. " proposed=" .. tostring(result.proposed and #result.proposed or 0))
     if result.status == "proposed" and result.proposed then
@@ -221,10 +250,10 @@ local function handle_run_completed(params, payload)
   end
 
   local hud = require("rummy.hud")
-  if summary and summary ~= "" then
-    hud.show("󰄬 " .. summary)
-  elseif run_status_text then
-    hud.show("󰔟 " .. run_status_text)
+  local display_text = summary or run_status_text
+  if display_text then
+    hud.show((summary and "󰄬 " or "󰔟 ") .. display_text)
+    vim.api.nvim_echo({{ M.get_model_display() .. ": " .. display_text, "None" }}, false, {})
   end
   hud.clear_all_virtual_text()
   require("rummy.ui").render_json_turn(params.runId, params.turn)

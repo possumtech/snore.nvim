@@ -36,12 +36,9 @@ M.setup_highlights = function()
 end
 
 -- Returns the highlight group name for the current buffer's file visibility.
--- This is useful for statusline plugins that accept highlight group names.
 M.file_hl = function()
-  local client = require("rummy.client")
-  -- We don't have a local visibility cache — the server owns that state.
-  -- For now, return default. If we add fileStatus response caching, this improves.
-  return "RummyStatus_Default"
+  local vis = require("rummy.hud").get_buffer_visibility()
+  return visibility_hls[vis] or "RummyStatus_Default"
 end
 
 -- Returns a plain string for statusline rendering (no %# highlights).
@@ -114,9 +111,17 @@ M.text = function()
   return table.concat(parts, "  ")
 end
 
+-- For native statusline: returns text wrapped in file-visibility highlight
+M.native = function()
+  local content = M.text()
+  if content == "" then return "" end
+  local hl = M.file_hl()
+  return "%#" .. hl .. "# " .. content:gsub("%%", "%%%%") .. " %*"
+end
+
 -- For native statusline usage: returns a %{} expression string
 M.expr = function()
-  return "%{%v:lua.require('rummy.statusline').text()%}"
+  return "%{%v:lua.require('rummy.statusline').native()%}"
 end
 
 return M

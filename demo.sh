@@ -39,7 +39,7 @@ require("lazy").setup({
         vim.opt.termguicolors = true
         require("rummy").setup({ port = 3045 })
         require("rummy").apply_default_keymaps()
-        vim.opt.statusline = "%f %m %= %{%v:lua.require('rummy.statusline').text()%} "
+        vim.opt.statusline = "%f %m %=%{%v:lua.require('rummy.statusline').native()%}"
       end,
     },
     { "nvim-lua/plenary.nvim" },
