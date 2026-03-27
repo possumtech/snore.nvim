@@ -7,6 +7,7 @@ M.setup = function(opts)
   require("rummy.commands").setup()
   require("rummy.ui").setup()
   require("rummy.statusline").setup_highlights()
+  require("rummy.hud").setup_highlights()
 
   -- Auto-load persona from config
   local persona_name = cfg.get("persona")

@@ -178,6 +178,8 @@ local function connect()
         handshake_done = false
         tcp:close()
         tcp = nil
+        -- Exit so parent can detect disconnect and auto-reconnect
+        os.exit(1)
         return
       end
 

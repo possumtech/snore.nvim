@@ -165,10 +165,13 @@ local function show_current()
   -- Focus the original (left) — that's where the user works
   vim.api.nvim_set_current_win(orig_win)
 
-  require("rummy.client").notify(string.format(
-    "Diff %d/%d — %s  |  do=obtain  dp=put  ]c/[c=nav  <leader>ay=accept  <leader>an=reject",
+  -- Winbar shows persistent diff info instead of a disappearing notification
+  local winbar = string.format(
+    " Diff %d/%d — %s  │  do=obtain  dp=put  ]c/[c=nav  <leader>ay=accept  <leader>an=reject",
     current_idx, #pending, file_path
-  ))
+  )
+  vim.api.nvim_set_option_value("winbar", winbar, { win = orig_win })
+  vim.api.nvim_set_option_value("winbar", winbar, { win = diff_win })
 end
 
 local function advance()

@@ -200,14 +200,26 @@ local function handle_run_completed(params, payload)
   else
     local next_todo = N(assistant.next_todo)
     if next_todo and type(next_todo) == "table" then
-      run_status_text = N(next_todo.description) or N(next_todo.text)
-        or ((N(next_todo.tool) or "") .. ": " .. (N(next_todo.argument) or ""))
+      local desc = N(next_todo.description) or N(next_todo.text)
+      if not desc then
+        local tool = N(next_todo.tool)
+        local arg = N(next_todo.argument)
+        if tool and arg then desc = tool .. ": " .. arg
+        elseif arg then desc = arg
+        elseif tool then desc = tool
+        end
+      end
+      run_status_text = desc
     end
   end
 
+  local hud = require("rummy.hud")
   if summary and summary ~= "" then
-    vim.notify(M.get_model_display() .. ": " .. summary, vim.log.levels.INFO)
+    hud.show("󰄬 " .. summary)
+  elseif run_status_text then
+    hud.show("󰔟 " .. run_status_text)
   end
+  hud.clear_all_virtual_text()
   require("rummy.ui").render_json_turn(params.runId, params.turn)
   redraw_statusline()
 end
@@ -266,6 +278,17 @@ local function handle_run_progress(params)
   vim.schedule(function()
     vim.api.nvim_echo({{ msg, status == "retrying" and "WarningMsg" or "None" }}, false, {})
     redraw_statusline()
+
+    -- Show virtual text on project buffers during active turns
+    local hud = require("rummy.hud")
+    local status_icon = ({ thinking = "󰔟", processing = "󱎘", retrying = "" })[status] or ""
+    local vtext = status_icon .. " " .. M.get_model_display()
+    if seq then vtext = vtext .. " [" .. tostring(seq) .. "]" end
+    for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+      if vim.api.nvim_buf_is_loaded(buf) and M.is_project_file(vim.api.nvim_buf_get_name(buf)) then
+        hud.set_virtual_text(buf, vtext)
+      end
+    end
   end)
 end
 
@@ -308,7 +331,8 @@ local function handle_error(payload)
       is_initialized = false
       pending_queue = {}
     end
-    vim.notify(M.get_model_display() .. " Error: " .. tostring(payload.error.message), vim.log.levels.ERROR)
+    local msg = M.get_model_display() .. " Error: " .. tostring(payload.error.message)
+    pcall(vim.api.nvim_echo, {{ msg, "ErrorMsg" }}, true, {})
   end)
 end
 
@@ -362,10 +386,7 @@ local function start_background_job()
       init_pending = false
       if code ~= 0 and code ~= 143 and code ~= 129 then
         vim.schedule(function()
-          init_pending = false
-          is_initialized = false
-          pending_queue = {}
-          vim.notify("Rummy Error: Background process exited with code " .. code .. ". Connection failed.", vim.log.levels.ERROR)
+          log("Background process exited with code " .. code .. " — will reconnect on next command")
         end)
       end
     end,
