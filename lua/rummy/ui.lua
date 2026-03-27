@@ -99,7 +99,6 @@ M.render_json_turn = function(run_id, data)
     unknown = assistant.unknown,
     remark = data.remark or assistant.remark,
     summary = data.summary or assistant.summary,
-    feedback = data.context,
     errors = data.errors,
     warnings = data.warnings,
     infos = data.infos,
@@ -142,30 +141,28 @@ M.render_turn = function(turn)
   local hl_marks = {}
   local focus_lnum = nil
 
-  -- 1. Turn Header
-  table.insert(hl_marks, { group = "RummyTurnHeader", start = #all_lines, count = 2, open = true })
-  table.insert(all_lines, "── Turn " .. tostring(turn.display_id or turn.id) .. " ──")
-  table.insert(all_lines, "")
+  -- Single gate for all text entering the buffer. Splits embedded
+  -- newlines and strips \r so nvim_buf_set_lines never sees them.
+  local function emit(target, text)
+    for _, l in ipairs(vim.split(tostring(text):gsub("\r", ""), "\n")) do
+      table.insert(target, l)
+    end
+  end
 
-  -- 3. Build sections
-  -- Helper: render a value into lines
+  -- Render a value into safe lines
   local function render_value(val, wrap)
     local lines = {}
     if val == nil or val == vim.NIL then return lines end
     local text = type(val) == "table" and vim.inspect(val) or tostring(val)
     if text == "" or text == "null" or text == "{}" then return lines end
-    if wrap then
-      table.insert(lines, "```json")
-    end
-    for _, l in ipairs(vim.split(text:gsub("\r", ""), "\n")) do table.insert(lines, l) end
-    if wrap then
-      table.insert(lines, "```")
-    end
+    if wrap then table.insert(lines, "```json") end
+    emit(lines, text)
+    if wrap then table.insert(lines, "```") end
     table.insert(lines, "")
     return lines
   end
 
-  -- Helper: add a level-3 section (─── TITLE ───)
+  -- Add a level-3 section (─── TITLE ───)
   local function add_section(title, content_lines, hl_group, open)
     if #content_lines == 0 then return end
     local start_idx = #all_lines
@@ -176,7 +173,7 @@ M.render_turn = function(turn)
     table.insert(hl_marks, { group = hl_group, start = start_idx, count = #all_lines - start_idx, open = open })
   end
 
-  -- Helper: add a level-4 packet (──── TITLE ────) into a lines accumulator
+  -- Add a level-4 packet (──── TITLE ────) into a lines accumulator
   local function add_packet(acc, title, val, wrap)
     local lines = render_value(val, wrap)
     if #lines == 0 then return end
@@ -185,20 +182,14 @@ M.render_turn = function(turn)
     for _, l in ipairs(lines) do table.insert(acc, l) end
   end
 
-  -- Parse feedback from context XML into readable lines
-  local feedback_lines = {}
-  local raw_feedback = turn.feedback or ""
-  if type(raw_feedback) == "string" then
-    for tag_content in raw_feedback:gmatch("<feedback>(.-)</feedback>") do
-      table.insert(feedback_lines, tag_content)
-    end
-  end
-  if #feedback_lines > 0 then table.insert(feedback_lines, "") end
+  -- 1. Turn Header
+  table.insert(hl_marks, { group = "RummyTurnHeader", start = #all_lines, count = 2, open = true })
+  table.insert(all_lines, "── Turn " .. tostring(turn.display_id or turn.id) .. " ──")
+  table.insert(all_lines, "")
 
   -- Promoted sections: the daily-driver view
   local request_title = tostring(turn.request_method or "PROMPT"):upper()
   add_section(request_title, render_value(turn.request, false), "RummyBlock_REQUEST", true)
-  add_section("FEEDBACK", feedback_lines, "RummyBlock_KNOWN", false)
   add_section("KNOWN", render_value(turn.known, false), "RummyBlock_KNOWN", false)
   add_section("SUMMARY", render_value(turn.summary, false), "RummyBlock_SUMMARY", true)
 
@@ -212,10 +203,10 @@ M.render_turn = function(turn)
   add_packet(packet_lines, "CONTENT", turn.content, false)
   add_packet(packet_lines, "REMARK", turn.remark, false)
 
-  add_packet(packet_lines, "HISTORY", turn.full_history, true)
   add_packet(packet_lines, "ERRORS", turn.errors, true)
   add_packet(packet_lines, "WARNINGS", turn.warnings, true)
   add_packet(packet_lines, "INFOS", turn.infos, true)
+  add_packet(packet_lines, "HISTORY", turn.full_history, true)
   add_packet(packet_lines, "COMMANDS", turn.commands, true)
   add_packet(packet_lines, "USAGE", turn.usage, true)
 
