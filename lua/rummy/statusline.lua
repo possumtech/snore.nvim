@@ -1,7 +1,5 @@
 local M = {}
 
-local STATUS_TEXT_MAX = 30
-
 local status_icons = {
   thinking = "󰔟",
   processing = "󱎘",
@@ -64,25 +62,14 @@ M.text = function()
 
   -- Only show run details if there's an active run
   if not client.get_current_run_id() then
-    return table.concat(parts, " ")
+    return table.concat(parts, "  ")
   end
 
-  -- [Turn] Icon StatusText
+  -- [Turn] Icon
   local turn = client.get_run_turn()
   local status = client.get_run_status()
-  local status_text = client.get_run_status_text()
-
   if turn then
-    local icon = status_icons[status] or ""
-    local turn_part = "[" .. tostring(turn) .. "] " .. icon
-    if status_text then
-      local truncated = status_text
-      if #truncated > STATUS_TEXT_MAX then
-        truncated = truncated:sub(1, STATUS_TEXT_MAX - 1) .. "…"
-      end
-      turn_part = turn_part .. " " .. truncated
-    end
-    table.insert(parts, turn_part)
+    table.insert(parts, "[" .. tostring(turn) .. "]" .. (status_icons[status] or ""))
   end
 
   -- Tokens

@@ -199,7 +199,6 @@ local function handle_response(payload)
 end
 
 local function handle_run_completed(params, payload)
-  clear_status()
   local old_run_id = current_run_id
   if params.runId then
     if params.runId ~= current_run_id then M.reset_run_stats() end
@@ -253,11 +252,15 @@ local function handle_run_completed(params, payload)
   local display_text = summary or run_status_text
   if display_text then
     hud.show((summary and "󰄬 " or "󰔟 ") .. display_text)
-    vim.api.nvim_echo({{ M.get_model_display() .. ": " .. display_text, "None" }}, false, {})
   end
   hud.clear_all_virtual_text()
   require("rummy.ui").render_json_turn(params.runId, params.turn)
   redraw_statusline()
+
+  -- Echo LAST so it persists on cmdline after all UI operations
+  if display_text then
+    vim.api.nvim_echo({{ M.get_model_display() .. ": " .. display_text, "None" }}, false, {})
+  end
 end
 
 local function handle_ui_prompt(params)
@@ -302,15 +305,16 @@ local function handle_run_progress(params)
   run_status = status
   if seq then run_turn = seq end
 
-  local status_labels = {
-    thinking = "Thinking…",
-    processing = "Processing…",
-    retrying = "Retrying (protocol violation)…",
-  }
-  local label = status_labels[status] or status
+  -- Show what the model is doing, not server plumbing
   local msg = M.get_model_display()
   if seq then msg = msg .. " [" .. tostring(seq) .. "]" end
-  msg = msg .. ": " .. label
+  if status == "retrying" then
+    msg = msg .. ": Retrying (protocol violation)…"
+  elseif run_status_text then
+    msg = msg .. ": " .. run_status_text
+  else
+    msg = msg .. ": …"
+  end
   vim.schedule(function()
     vim.api.nvim_echo({{ msg, status == "retrying" and "WarningMsg" or "None" }}, false, {})
     redraw_statusline()
