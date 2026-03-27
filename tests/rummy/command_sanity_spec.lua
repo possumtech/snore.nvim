@@ -281,7 +281,7 @@ describe("command sanity", function()
 
   -- Diff push error handling
   describe("diff error findings", function()
-    it("auto-rejects findings with server-signaled errors", function()
+    it("auto-rejects findings with null patch and error", function()
       diff.push({
         findingId = 77,
         type = "edit",
@@ -294,17 +294,32 @@ describe("command sanity", function()
       assert.are.equals("run/resolve", last_sent().method)
       assert.are.equals("rejected", last_sent().params.resolution.action)
       assert.are.equals(77, last_sent().params.resolution.id)
-      assert.is_not_nil(notifications[#notifications].msg:match("Finding error"))
     end)
 
-    it("does not queue errored findings for diff display", function()
+    it("auto-rejects findings with null patch and warning", function()
+      diff.push({
+        findingId = 78,
+        type = "edit",
+        file = "AGENTS.md",
+        patch = vim.NIL,
+        warning = "Could not find the SEARCH block",
+        error = vim.NIL,
+        runId = "run-err-3",
+      })
+
+      assert.are.equals("run/resolve", last_sent().method)
+      assert.are.equals("rejected", last_sent().params.resolution.action)
+      assert.are.equals(78, last_sent().params.resolution.id)
+    end)
+
+    it("does not queue null-patch findings for diff display", function()
       local count_before = diff.pending_count()
       diff.push({
         findingId = 88,
         type = "edit",
         file = "foo.lua",
         patch = vim.NIL,
-        error = "ambiguous",
+        error = vim.NIL,
         runId = "run-err-2",
       })
       assert.are.equals(count_before, diff.pending_count())

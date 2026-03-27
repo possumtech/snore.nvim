@@ -99,6 +99,7 @@ M.render_json_turn = function(run_id, data)
     unknown = assistant.unknown,
     remark = data.remark or assistant.remark,
     summary = data.summary or assistant.summary,
+    feedback = data.context,
     errors = data.errors,
     warnings = data.warnings,
     infos = data.infos,
@@ -156,7 +157,7 @@ M.render_turn = function(turn)
     if wrap then
       table.insert(lines, "```json")
     end
-    for _, l in ipairs(vim.split(text, "\n")) do table.insert(lines, l) end
+    for _, l in ipairs(vim.split(text:gsub("\r", ""), "\n")) do table.insert(lines, l) end
     if wrap then
       table.insert(lines, "```")
     end
@@ -184,9 +185,20 @@ M.render_turn = function(turn)
     for _, l in ipairs(lines) do table.insert(acc, l) end
   end
 
+  -- Parse feedback from context XML into readable lines
+  local feedback_lines = {}
+  local raw_feedback = turn.feedback or ""
+  if type(raw_feedback) == "string" then
+    for tag_content in raw_feedback:gmatch("<feedback>(.-)</feedback>") do
+      table.insert(feedback_lines, tag_content)
+    end
+  end
+  if #feedback_lines > 0 then table.insert(feedback_lines, "") end
+
   -- Promoted sections: the daily-driver view
   local request_title = tostring(turn.request_method or "PROMPT"):upper()
   add_section(request_title, render_value(turn.request, false), "RummyBlock_REQUEST", true)
+  add_section("FEEDBACK", feedback_lines, "RummyBlock_KNOWN", false)
   add_section("KNOWN", render_value(turn.known, false), "RummyBlock_KNOWN", false)
   add_section("SUMMARY", render_value(turn.summary, false), "RummyBlock_SUMMARY", true)
 

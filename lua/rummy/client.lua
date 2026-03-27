@@ -2,6 +2,13 @@ local M = {}
 local Job = require("plenary.job")
 local cfg = require("rummy.config")
 
+-- Normalize vim.NIL to nil. Server sends JSON null as vim.NIL userdata
+-- which is truthy in Lua but crashes on string/table operations.
+local function N(val)
+  if val == vim.NIL then return nil end
+  return val
+end
+
 local function log(msg)
   local f = io.open(cfg.get("log_path"), "a")
   if f then
@@ -166,8 +173,8 @@ local function handle_run_completed(params, payload)
 
   local turn = params.turn
   local model_info = (type(params.model) == "table" and params.model) or (type(turn.model) == "table" and turn.model) or {}
-  local display = model_info.alias or model_info.actual or params.model_display or params.modelDisplay or params.model or turn.model
-  if display and display ~= vim.NIL and display ~= "" then
+  local display = N(model_info.alias) or N(model_info.actual)
+  if display and display ~= "" then
     model_display = tostring(display)
   end
 
@@ -187,19 +194,19 @@ local function handle_run_completed(params, payload)
 
   run_turn = turn.sequence or run_turn
   run_status = "completed"
-  -- Prefer summary (final answer) over next_todo (plan for next turn)
-  if assistant.summary and assistant.summary ~= vim.NIL and assistant.summary ~= "" then
-    run_status_text = tostring(assistant.summary)
+  local summary = N(assistant.summary)
+  if summary and summary ~= "" then
+    run_status_text = summary
   else
-    local next_todo = assistant.next_todo
+    local next_todo = N(assistant.next_todo)
     if next_todo and type(next_todo) == "table" then
-      run_status_text = next_todo.description or next_todo.text
-        or ((next_todo.tool or "") .. ": " .. (next_todo.argument or ""))
+      run_status_text = N(next_todo.description) or N(next_todo.text)
+        or ((N(next_todo.tool) or "") .. ": " .. (N(next_todo.argument) or ""))
     end
   end
 
-  if assistant.summary and assistant.summary ~= vim.NIL and assistant.summary ~= "" then
-    vim.notify(M.get_model_display() .. ": " .. tostring(assistant.summary), vim.log.levels.INFO)
+  if summary and summary ~= "" then
+    vim.notify(M.get_model_display() .. ": " .. summary, vim.log.levels.INFO)
   end
   require("rummy.ui").render_json_turn(params.runId, params.turn)
   redraw_statusline()
@@ -238,12 +245,12 @@ end
 
 local function handle_run_progress(params)
   local model_info = (type(params.model) == "table") and params.model or {}
-  local display = model_info.alias or model_info.actual
-  if display and display ~= vim.NIL and display ~= "" then
+  local display = N(model_info.alias) or N(model_info.actual)
+  if display and display ~= "" then
     model_display = tostring(display)
   end
-  local status = params.status or "thinking"
-  local seq = params.turn or params.sequence
+  local status = N(params.status) or "thinking"
+  local seq = N(params.turn) or N(params.sequence)
   run_status = status
   if seq then run_turn = seq end
 

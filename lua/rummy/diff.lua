@@ -194,10 +194,16 @@ M.push = function(params)
   }
   log("PUSH: findingId=" .. tostring(finding.findingId) .. " file=" .. tostring(finding.file))
 
-  -- Server-signaled error on this finding (e.g. ambiguous SEARCH block)
-  if params.error and params.error ~= vim.NIL then
-    log("FINDING ERROR: " .. tostring(params.error))
-    require("rummy.client").notify("Finding error on " .. tostring(finding.file) .. ": " .. tostring(params.error), vim.log.levels.ERROR)
+  -- Reject findings with no usable patch (error, warning, or null patch)
+  if not finding.patch or finding.patch == vim.NIL then
+    local err = params.error
+    local warn = params.warning
+    if err == vim.NIL then err = nil end
+    if warn == vim.NIL then warn = nil end
+    local reason = err or warn or "no patch"
+    log("FINDING REJECTED: " .. tostring(reason))
+    local display = require("rummy.client").get_model_display()
+    vim.api.nvim_echo({{ display .. ": edit rejected — " .. tostring(finding.file), "WarningMsg" }}, false, {})
     resolve(finding, "rejected")
     return
   end
