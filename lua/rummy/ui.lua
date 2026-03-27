@@ -81,13 +81,17 @@ M.render_json_turn = function(run_id, data)
   local assistant = type(data.assistant) == "table" and data.assistant or {}
   local sequence = data.sequence or data.turn
 
+  -- Strip tool metadata preamble from user field
+  local user_prompt = data.user or ""
+  user_prompt = user_prompt:gsub("^required_tools:[^\n]*\nallowed_tools:[^\n]*\n\n", "")
+
   local turn = {
     id = run_id .. "-" .. tostring(sequence ~= nil and sequence or os.time()),
     display_id = sequence,
     run_id = run_id,
     system = data.system,
-    request = data.user,
-    request_method = data.method,
+    request = user_prompt,
+    request_method = "PROMPT",
     content = assistant.content,
     reasoning_content = assistant.reasoning_content or assistant.reasoning,
     todo = assistant.todo,
@@ -99,7 +103,6 @@ M.render_json_turn = function(run_id, data)
     warnings = data.warnings,
     infos = data.infos,
     usage = data.usage or assistant.usage,
-    context = data.context,
     is_complete = true
   }
 
@@ -182,7 +185,7 @@ M.render_turn = function(turn)
   end
 
   -- Promoted sections: the daily-driver view
-  local request_title = tostring(turn.request_method or "ASK"):upper()
+  local request_title = tostring(turn.request_method or "PROMPT"):upper()
   add_section(request_title, render_value(turn.request, false), "RummyBlock_REQUEST", true)
   add_section("KNOWN", render_value(turn.known, false), "RummyBlock_KNOWN", false)
   add_section("SUMMARY", render_value(turn.summary, false), "RummyBlock_SUMMARY", true)
@@ -196,30 +199,6 @@ M.render_turn = function(turn)
   add_packet(packet_lines, "REASONING", turn.reasoning_content, false)
   add_packet(packet_lines, "CONTENT", turn.content, false)
   add_packet(packet_lines, "REMARK", turn.remark, false)
-
-  -- Context with diffs/repo sub-sections
-  local context_lines = render_value(turn.context, false)
-  if turn.diffs and type(turn.diffs) == "table" and #turn.diffs > 0 then
-    for _, d in ipairs(turn.diffs) do
-      if type(d) == "table" and not is_empty(d.patch) then
-        table.insert(context_lines, "File: " .. tostring(d.file or "unknown"))
-        table.insert(context_lines, "```diff")
-        for _, dl in ipairs(vim.split(tostring(d.patch), "\n")) do table.insert(context_lines, dl) end
-        table.insert(context_lines, "```")
-      end
-    end
-    table.insert(context_lines, "")
-  end
-  if not is_empty(turn.git_root) then
-    table.insert(context_lines, "Root: " .. tostring(turn.git_root))
-    if not is_empty(turn.head_hash) then table.insert(context_lines, "HEAD: " .. tostring(turn.head_hash)) end
-    table.insert(context_lines, "")
-  end
-  if #context_lines > 0 then
-    table.insert(packet_lines, "──── CONTEXT ────")
-    table.insert(packet_lines, "")
-    for _, l in ipairs(context_lines) do table.insert(packet_lines, l) end
-  end
 
   add_packet(packet_lines, "HISTORY", turn.full_history, true)
   add_packet(packet_lines, "ERRORS", turn.errors, true)

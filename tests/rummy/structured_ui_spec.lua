@@ -28,13 +28,13 @@ describe("rummy.nvim structured turn rendering", function()
       local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
       local buffer_text = table.concat(lines, "\n")
       return buffer_text:match("── Turn turn%-456") and
-             buffer_text:match("─── ASK") and
+             buffer_text:match("─── PROMPT") and
              buffer_text:match("─── PACKETS")
     end)
 
     local final_text = table.concat(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), "\n")
     assert.is_not_nil(final_text:match("── Turn turn%-456"))
-    assert.is_not_nil(final_text:match("─── ASK"))
+    assert.is_not_nil(final_text:match("─── PROMPT"))
     assert.is_not_nil(final_text:match("─── PACKETS"))
     assert.is_not_nil(final_text:match("──── HEADERS"))
     assert.is_not_nil(final_text:match("──── REASONING"))
@@ -63,8 +63,8 @@ describe("rummy.nvim structured turn rendering", function()
 
     local text = table.concat(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), "\n")
     assert.is_not_nil(text:match("── Turn 5"), "Turn header missing")
-    assert.is_not_nil(text:match("─── ASK"), "Ask section missing")
-    assert.is_not_nil(text:match("Role user prompt"), "Ask content missing")
+    assert.is_not_nil(text:match("─── PROMPT"), "Prompt section missing")
+    assert.is_not_nil(text:match("Role user prompt"), "Prompt content missing")
     assert.is_not_nil(text:match("─── SUMMARY"), "Summary section missing")
     assert.is_not_nil(text:match("Concise summary"), "Summary content missing")
     assert.is_not_nil(text:match("─── PACKETS"), "Packets section missing")
