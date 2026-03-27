@@ -192,8 +192,9 @@ local function handle_run_completed(params, payload)
     run_status_text = tostring(assistant.summary)
   else
     local next_todo = assistant.next_todo
-    if next_todo and type(next_todo) == "table" and next_todo.text then
-      run_status_text = next_todo.text
+    if next_todo and type(next_todo) == "table" then
+      run_status_text = next_todo.description or next_todo.text
+        or ((next_todo.tool or "") .. ": " .. (next_todo.argument or ""))
     end
   end
 

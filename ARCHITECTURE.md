@@ -277,6 +277,8 @@ Top-level fields: `sequence`, `system`, `user`, `context`, `errors`, `warnings`,
 
 Assistant fields: `content`, `reasoning_content`, `todo`, `next_todo`, `known`, `unknown`, `summary`
 
+Todo item schema: `{ tool, argument, description, completed }` (e.g. `{ tool: "read", argument: "AGENTS.md", description: "review project status", completed: false }`)
+
 ### Response Dispatch (by original request method)
 
 | Original method | Response handling |
