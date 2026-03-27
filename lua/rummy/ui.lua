@@ -141,10 +141,10 @@ M.render_turn = function(turn)
   local hl_marks = {}
   local focus_lnum = nil
 
-  -- Single gate for all text entering the buffer. Splits embedded
-  -- newlines and strips \r so nvim_buf_set_lines never sees them.
+  -- Single gate for all text entering the buffer. Splits embedded newlines.
+  -- \r is already stripped by normalize() at the JSON boundary.
   local function emit(target, text)
-    for _, l in ipairs(vim.split(tostring(text):gsub("\r", ""), "\n")) do
+    for _, l in ipairs(vim.split(tostring(text), "\n")) do
       table.insert(target, l)
     end
   end

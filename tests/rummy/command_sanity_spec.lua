@@ -286,7 +286,7 @@ describe("command sanity", function()
         findingId = 77,
         type = "edit",
         file = "AGENTS.md",
-        patch = vim.NIL,
+        patch = nil,
         error = "The SEARCH block matched multiple locations",
         runId = "run-err-1",
       })
@@ -301,9 +301,9 @@ describe("command sanity", function()
         findingId = 78,
         type = "edit",
         file = "AGENTS.md",
-        patch = vim.NIL,
+        patch = nil,
         warning = "Could not find the SEARCH block",
-        error = vim.NIL,
+        error = nil,
         runId = "run-err-3",
       })
 
@@ -318,8 +318,8 @@ describe("command sanity", function()
         findingId = 88,
         type = "edit",
         file = "foo.lua",
-        patch = vim.NIL,
-        error = vim.NIL,
+        patch = nil,
+        error = nil,
         runId = "run-err-2",
       })
       assert.are.equals(count_before, diff.pending_count())

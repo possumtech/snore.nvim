@@ -2,10 +2,17 @@ local M = {}
 local Job = require("plenary.job")
 local cfg = require("rummy.config")
 
--- Normalize vim.NIL to nil. Server sends JSON null as vim.NIL userdata
--- which is truthy in Lua but crashes on string/table operations.
-local function N(val)
+-- Recursively normalize server data at the JSON boundary.
+-- Converts vim.NIL → nil, strips \r from strings.
+-- Applied ONCE on every decoded payload before any handler touches it.
+local function normalize(val)
   if val == vim.NIL then return nil end
+  if type(val) == "string" then return val:gsub("\r", "") end
+  if type(val) == "table" then
+    local out = {}
+    for k, v in pairs(val) do out[k] = normalize(v) end
+    return out
+  end
   return val
 end
 
@@ -173,7 +180,7 @@ local function handle_run_completed(params, payload)
 
   local turn = params.turn
   local model_info = (type(params.model) == "table" and params.model) or (type(turn.model) == "table" and turn.model) or {}
-  local display = N(model_info.alias) or N(model_info.actual)
+  local display = model_info.alias or model_info.actual
   if display and display ~= "" then
     model_display = tostring(display)
   end
@@ -194,16 +201,16 @@ local function handle_run_completed(params, payload)
 
   run_turn = turn.sequence or run_turn
   run_status = "completed"
-  local summary = N(assistant.summary)
+  local summary = assistant.summary
   if summary and summary ~= "" then
     run_status_text = summary
   else
-    local next_todo = N(assistant.next_todo)
+    local next_todo = assistant.next_todo
     if next_todo and type(next_todo) == "table" then
-      local desc = N(next_todo.description) or N(next_todo.text)
+      local desc = next_todo.description or next_todo.text
       if not desc then
-        local tool = N(next_todo.tool)
-        local arg = N(next_todo.argument)
+        local tool = next_todo.tool
+        local arg = next_todo.argument
         if tool and arg then desc = tool .. ": " .. arg
         elseif arg then desc = arg
         elseif tool then desc = tool
@@ -257,12 +264,12 @@ end
 
 local function handle_run_progress(params)
   local model_info = (type(params.model) == "table") and params.model or {}
-  local display = N(model_info.alias) or N(model_info.actual)
+  local display = model_info.alias or model_info.actual
   if display and display ~= "" then
     model_display = tostring(display)
   end
-  local status = N(params.status) or "thinking"
-  local seq = N(params.turn) or N(params.sequence)
+  local status = params.status or "thinking"
+  local seq = params.turn or params.sequence
   run_status = status
   if seq then run_turn = seq end
 
@@ -338,6 +345,7 @@ end
 
 local function handle_notification(payload)
   local method = payload.method
+  if not method then return end
   local params = payload.params or {}
   log("DISPATCH notification: method=" .. method)
 
@@ -369,12 +377,25 @@ local function start_background_job()
     on_stdout = function(_, line)
       if not line or line == "" then return end
       log("RECV: " .. line)
-      local ok, payload = pcall(vim.json.decode, line)
-      if not ok or not payload or payload.jsonrpc ~= "2.0" then return end
+      local decode_ok, payload = pcall(vim.json.decode, line)
+      if not decode_ok or not payload or payload.jsonrpc ~= "2.0" then return end
 
-      if payload.id then handle_response(payload) end
-      if payload.method then vim.schedule(function() handle_notification(payload) end) end
-      if payload.error then handle_error(payload) end
+      -- Normalize at the boundary: vim.NIL → nil, \r stripped from strings
+      payload = normalize(payload)
+
+      if payload.id then
+        local ok, err = pcall(handle_response, payload)
+        if not ok then log("HANDLER ERROR (response): " .. tostring(err)) end
+      end
+      if payload.method then
+        vim.schedule(function()
+          local ok, err = pcall(handle_notification, payload)
+          if not ok then log("HANDLER ERROR (notification): " .. tostring(err)) end
+        end)
+      end
+      if payload.error then
+        pcall(handle_error, payload)
+      end
     end,
     on_stderr = function(_, line)
       if not line or line == "" or line:match("^E%d+:") or line:match("deadly signal") or line:match("Nvim: Finished") or line:match("^From Nvim:") or line:match("^Valid frame received") then return end
@@ -461,5 +482,11 @@ M.get_project_buffer_files = function()
   end
   return files
 end
+
+-- Test hooks (internal use only)
+M._test_handle_notification = function(payload)
+  handle_notification(normalize(payload))
+end
+M._test_normalize = normalize
 
 return M

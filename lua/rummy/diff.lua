@@ -198,12 +198,9 @@ M.push = function(params)
   log("PUSH: findingId=" .. tostring(finding.findingId) .. " file=" .. tostring(finding.file))
 
   -- Reject findings with no usable patch (error, warning, or null patch)
-  if not finding.patch or finding.patch == vim.NIL then
-    local err = params.error
-    local warn = params.warning
-    if err == vim.NIL then err = nil end
-    if warn == vim.NIL then warn = nil end
-    local reason = err or warn or "no patch"
+  -- Reject findings with no usable patch (normalized: vim.NIL already → nil)
+  if not finding.patch then
+    local reason = params.error or params.warning or "no patch"
     log("FINDING REJECTED: " .. tostring(reason))
     local display = require("rummy.client").get_model_display()
     vim.api.nvim_echo({{ display .. ": edit rejected — " .. tostring(finding.file), "WarningMsg" }}, false, {})

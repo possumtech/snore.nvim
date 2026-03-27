@@ -215,6 +215,19 @@ Explicit mapping in `commands.lua`. Unmatched subcommands fall through to `Rummy
 
 Client (client.lua) → JSON-RPC over stdin/stdout → Background process (background_client.lua) → WebSocket (RFC 6455) → Rummy server (default port 3044, configurable).
 
+### Data Normalization
+
+All server payloads are normalized at the JSON decode boundary in `client.lua` before any handler touches them:
+- `vim.NIL` (JSON null) → `nil` (recursively, all nested fields)
+- `\r` stripped from all strings (handles `\r\n` line endings)
+- Applied once via `normalize()` in `on_stdout`
+
+Handlers and UI code never need to check for `vim.NIL` or strip `\r`. The `ui.lua` guards for `vim.NIL` are retained as defense-in-depth for direct callers that bypass the dispatch chain.
+
+### Error Isolation
+
+All dispatch handlers are wrapped in `pcall`. A crash in one notification handler never prevents other notifications from being processed. Errors are logged to the client log file.
+
 ### JSON-RPC 2.0 Messages
 
 **Requests** (client → server, has `id`):
