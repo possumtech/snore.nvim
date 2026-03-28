@@ -375,28 +375,52 @@ local function handle_command(method, params)
   local kind = method == "run/env" and "env" or "run"
   log(kind:upper() .. ": " .. tostring(params.command))
 
-  local function execute_and_resolve()
-    local output = vim.fn.system(params.command)
-    local is_error = vim.v.shell_error ~= 0
+  local function reject()
     M.send("run/resolve", {
       run = params.run or current_run,
-      resolution = { category = "command", id = params.findingId, action = "accepted", output = output, isError = is_error },
+      resolution = { category = "command", id = params.findingId, action = "rejected" },
     })
   end
 
+  local function execute_and_confirm()
+    local output = vim.fn.system(params.command)
+    local is_error = vim.v.shell_error ~= 0
+
+    if require("rummy.diff").is_yolo() then
+      M.send("run/resolve", {
+        run = params.run or current_run,
+        resolution = { category = "command", id = params.findingId, action = "accepted", output = output, isError = is_error },
+      })
+      return
+    end
+
+    -- Show output and ask whether to send it back
+    local preview = output:sub(1, 200)
+    if #output > 200 then preview = preview .. "…" end
+    vim.ui.input({
+      prompt = M.get_model_display() .. " [" .. kind .. "] output (" .. #output .. " bytes): " .. preview:gsub("\n", " ") .. " [Enter=send / ESC=withhold]: ",
+    }, function(confirm)
+      if confirm == nil then
+        reject()
+      else
+        M.send("run/resolve", {
+          run = params.run or current_run,
+          resolution = { category = "command", id = params.findingId, action = "accepted", output = output, isError = is_error },
+        })
+      end
+    end)
+  end
+
   if require("rummy.diff").is_yolo() then
-    execute_and_resolve()
+    execute_and_confirm()
   else
     vim.ui.input({
       prompt = M.get_model_display() .. " [" .. kind .. "]: " .. tostring(params.command) .. " [Enter=allow / ESC=deny]: ",
     }, function(input)
       if input == nil then
-        M.send("run/resolve", {
-          run = params.run or current_run,
-          resolution = { category = "command", id = params.findingId, action = "rejected" },
-        })
+        reject()
       else
-        execute_and_resolve()
+        execute_and_confirm()
       end
     end)
   end

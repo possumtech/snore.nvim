@@ -152,7 +152,56 @@ describe("live e2e", function()
 
     -- Should be able to ask without error
     vim.cmd("RummyAsk! Say ok")
-    local ok = wait_for_run_end(30000)
+    local ok = wait_for_run_end()
     assert.is_true(ok, "Should reconnect and complete")
+  end)
+
+  it("BTW: AI... sends run/inject to current run", function()
+    -- Start a run first
+    vim.cmd("RummyAsk! Remember the number 7.")
+    wait_for_run_end()
+
+    local run = client.get_current_run()
+    assert.is_not_nil(run, "Should have a run")
+
+    -- Inject a BTW message
+    assert.has_no.errors(function()
+      vim.cmd("AI ... Also remember 13.")
+    end)
+
+    -- Wait for inject to process
+    vim.wait(3000, function() return false end)
+
+    -- Verify the run is still the same (inject doesn't change run)
+    assert.are.equals(run, client.get_current_run())
+  end)
+
+  it("getRuns returns server-managed run list", function()
+    -- We should have runs from previous tests
+    assert.has_no.errors(function()
+      vim.cmd("RummyRuns")
+    end)
+  end)
+
+  it("setTemperature RPC works", function()
+    assert.has_no.errors(function()
+      vim.cmd("RummyTempUp")
+      vim.cmd("RummyTempDown")
+    end)
+  end)
+
+  it("run/rename RPC works", function()
+    local run = client.get_current_run()
+    if not run then
+      vim.cmd("RummyAsk! Say hi")
+      wait_for_run_end()
+      run = client.get_current_run()
+    end
+    assert.is_not_nil(run)
+
+    assert.has_no.errors(function()
+      vim.cmd("RummyRename test_rename")
+    end)
+    assert.are.equals("test_rename", client.get_current_run())
   end)
 end)
