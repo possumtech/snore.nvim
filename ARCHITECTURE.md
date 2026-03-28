@@ -4,7 +4,7 @@ Comprehensive architectural design document for rummy.nvim.
 
 ## Overview
 
-rummy.nvim is a thin Neovim client for the Rummy agent service. All AI logic lives server-side. The plugin handles: user input capture, RPC transport, UI rendering, and local state (labels, context).
+rummy.nvim is a thin Neovim client for the Rummy agent service. All AI logic lives server-side. The plugin handles: user input capture, RPC transport, UI rendering, and local state (context).
 
 ### Configuration
 
@@ -25,18 +25,17 @@ All config values are optional. Omitted keys use defaults. The background proces
 
 | Module | Role |
 |---|---|
-| `init.lua` | Entry point. Passes opts to `config.setup()`, then calls `storage.clear_project()`, `commands.setup()`, `ui.setup()`, `statusline.setup_highlights()`. |
+| `init.lua` | Entry point. Passes opts to `config.setup()`, then calls `commands.setup()`, `ui.setup()`, `statusline.setup_highlights()`. |
 | `config.lua` | Centralized configuration with defaults. All modules read from `config.get(key)`. |
 | `client.lua` | RPC client. Spawns background process, sends JSON-RPC 2.0, dispatches responses. |
 | `background_client.lua` | Isolated headless nvim process. WebSocket bridge to Rummy server. Reads host/port/log from env vars. |
 | `commands.lua` | All `:Rummy*` and `:AI` command registration. Thin wrappers over `client.send()`. |
 | `ui.lua` | Floating window modal. Markdown rendering with atomic turn replacement and folding. |
-| `storage.lua` | Label↔RunId persistence. JSON file at `stdpath("data")/rummy_labels.json`. |
 | `selection.lua` | Visual selection capture. Outputs `<selection>` XML envelope. |
 | `keymaps.lua` | Polite default keybindings. Only applied on explicit `apply_default_keymaps()`. |
 | `diff.lua` | Finding resolution engine. Receives `editor/diff` notifications, presents vim diff splits, applies udiff patches, sends `run/resolve`. Supports yolo (auto-accept) mode. |
 | `patch.lua` | Unified diff parser and applicator. Parses `@@ -a,b +c,d @@` hunks, applies to file content. |
-| `statusline.lua` | Statusline provider. Returns formatted string with run alias, tokens, cost, status, temperature, yolo. |
+| `statusline.lua` | Statusline provider. Returns formatted string with run alias, tokens, cost, status, yolo. |
 
 ### Logging
 
@@ -68,15 +67,13 @@ All config values are optional. Omitted keys use defaults. The background proces
 | `RummyAskFork` | `*` | yes | — | Ask with `fork=true` |
 | `RummyActFork` | `*` | yes | — | Act with `fork=true` |
 | **Session** |
-| `RummyClear` | 0 | — | — | Reset session. Deletes current run's label from storage, then sends `clear` RPC. |
+| `RummyClear` | 0 | — | — | Reset session. Sends `clear` RPC. |
 | `RummyStop` | 0 | — | — | Interrupt current generation |
 | `RummyModel` | `?` | — | — | Select model. With args: direct selection. Without args: picker. Stores selection; next ask/act starts a new run with that model. |
 | `RummyPersona` | 0 | — | — | Pick persona from `~/.rummy/personas/*.md` |
 | **Run Management** |
-| `RummyName` | `?` | — | — | Label current run, or show current label if no arg |
-| `RummyRuns` | 0 | — | — | List labeled runs, select to switch |
-| `RummyRename` | `+` | — | — | Rename a label: `RummyRename <old> <new>` |
-| `RummyDelete` | 1 | — | — | Delete a label |
+| `RummyRuns` | 0 | — | — | Sends `getRuns` RPC, shows server-provided list of runs |
+| `RummyRename` | 1 | — | — | Rename current run. Single arg: new name (`[a-z_]{1,20}`). Sends `run/rename` RPC. |
 | **Diff Management** |
 | `RummyAccept` | 0 | — | — | Accept pending diff |
 | `RummyReject` | 0 | — | — | Reject pending diff |
@@ -192,10 +189,8 @@ Explicit mapping in `commands.lua`. Unmatched subcommands fall through to `Rummy
 | `AI/testAuto` | `RummyTestAuto` |
 | `AI/status` | `RummyStatus` |
 | `AI/persona` | `RummyPersona` |
-| `AI/name` | `RummyName` |
 | `AI/runs` | `RummyRuns` |
 | `AI/rename` | `RummyRename` |
-| `AI/delete` | `RummyDelete` |
 | `AI/clear` | `RummyClear` |
 | `AI/stop` | `RummyStop` |
 | `AI/accept` | `RummyAccept` |
@@ -250,7 +245,7 @@ All dispatch handlers are wrapped in `pcall`. A crash in one notification handle
 | Method | Params | Sent by | Status |
 |---|---|---|---|
 | `ping` | — | `RummyPing` | ✓ |
-| `init` | `projectPath`, `projectName`, `clientId`, `projectBufferFiles` | `RummyInit` / auto | ✓ |
+| `init` | `projectPath`, `projectName`, `clientId`, `projectBufferFiles`, `temperature?` | `RummyInit` / auto | ✓ |
 | `discover` | — | `RummyDiscover` | ✓ |
 | `getModels` | — | `RummyModel` (when cache empty) | ✓ |
 | `getFiles` | — | `RummyFiles` | ✓ |
@@ -259,30 +254,34 @@ All dispatch handlers are wrapped in `pcall`. A crash in one notification handle
 | `readOnly` | `pattern` (glob) | `RummyReadOnly` | ✓ |
 | `ignore` | `pattern` (glob) | `RummyIgnore` | ✓ |
 | `drop` | `pattern` (glob) | `RummyDrop` | ✓ |
-| `ask` | `prompt`, `model?`, `runId?`, `projectBufferFiles`, `temperature?` | `RummyAsk` and variants | ✓ (`temperature` not wired) |
+| `ask` | `prompt`, `model?`, `run?` | `RummyAsk` and variants | ✓ |
 | `act` | same as ask | `RummyAct`, `RummyRun`, `RummyTest`, `RummyTestAuto` | ✓ |
-| `startRun` | `model?`, `projectBufferFiles` | — | **Not implemented** |
-| `run/resolve` | `runId`, `resolution: { category, id, action }` | `RummyAccept` / `RummyReject` | ✓ |
-| `run/abort` | `runId` | `diff.abort()` | ✓ |
-| `systemPrompt` | `text` | — | **Not implemented** |
+| `getRuns` | — | `RummyRuns` | ✓ |
+| `run/rename` | `run`, `name` | `RummyRename` | ✓ |
+| `run/resolve` | `run`, `resolution: { category, id, action }` | `RummyAccept` / `RummyReject` | ✓ |
+| `run/abort` | `run` | `diff.abort()` | ✓ |
+| `run/inject` | `run`, `message` | `:AI... message` (BTW syntax) | ✓ |
+| `setTemperature` | `temperature` | `RummyTempUp` / `RummyTempDown` | ✓ |
+| `getTemperature` | — | — | ✓ |
+| `getSkills` | — | `RummySkill` (picker) | ✓ |
 | `persona` | `text` | `RummyPersona` | ✓ |
-| `skill/add` | `name`, `text` | `RummySkill` | ✓ |
+| `skill/add` | `name` | `RummySkill` | ✓ |
 | `skill/remove` | `name` | `RummySkill` | ✓ |
 
-`clear` and `stop` are client-side only — no RPC sent. `RummyClear` deletes the current run's label and resets the modal. `RummyStop` kills the background process.
+`clear` and `stop` are client-side only — no RPC sent. `RummyClear` resets the modal. `RummyStop` kills the background process.
 
 ### Server → Client Notifications (from `discover`)
 
 | Method | Description | Handler | Status |
 |---|---|---|---|
-| `run/step/completed` | Turn finished. Structured turn object. | Updates run ID, auto-labels, renders turn | ✓ |
-| `run/progress` | `runId`, `turn`/`sequence`, `status` (`thinking`/`processing`/`retrying`). Three per turn: before LLM call, after response, on protocol retry. | Echoes to cmdline with turn sequence. `retrying` uses `WarningMsg` highlight. | ✓ |
+| `run/step/completed` | Turn finished. Structured turn object. | Updates run, renders turn | ✓ |
+| `run/progress` | `run`, `turn`/`sequence`, `status` (`thinking`/`processing`/`retrying`). Three per turn: before LLM call, after response, on protocol retry. | Echoes to cmdline with turn sequence. `retrying` uses `WarningMsg` highlight. | ✓ |
 | `ui/render` | Streaming output fragments. | Renders in history modal | ✓ |
 | `ui/notify` | Toast notifications (text + level). | `vim.notify` | ✓ |
-| `editor/diff` | `findingId`, `type`, `file`, `patch` (udiff). One per proposed edit, arrives during turn. | Queues finding, opens vim diff split (or auto-applies in yolo mode) | ✓ |
-| `ui/prompt` | `findingId`, `question`, `options` (`[{ label, description }]`). Model asks user a question. | Presents `vim.ui.select` with labels + "Other". Resolves via `run/resolve` with `category: "notification"`, `id: findingId`, `action: "responded"`, `answer: choice`. | ✓ |
-| `run/env` | `runId`, `findingId`, `command`. Model wants to gather info. | Prompts user for confirmation (auto-executes in yolo mode). Resolves with `output` and `isError`, or `action: "rejected"` on deny. | ✓ |
-| `run/run` | `runId`, `findingId`, `command`. Model wants to execute a command. | Same behavior as `run/env`. The semantic distinction (read-only vs side-effecting) is for the model's benefit. | ✓ |
+| `editor/diff` | `findingId`, `type`, `file`, `patch` (udiff), `run`. One per proposed edit, arrives during turn. | Queues finding, opens vim diff split (or auto-applies in yolo mode) | ✓ |
+| `ui/prompt` | `findingId`, `question`, `options` (`[{ label, description }]`), `run`. Model asks user a question. | Presents `vim.ui.select` with labels + "Other". Resolves via `run/resolve` with `category: "notification"`, `id: findingId`, `action: "responded"`, `answer: choice`. | ✓ |
+| `run/env` | `run`, `findingId`, `command`. Model wants to gather info. | Prompts user for confirmation (auto-executes in yolo mode). Resolves with `output` and `isError`, or `action: "rejected"` on deny. | ✓ |
+| `run/run` | `run`, `findingId`, `command`. Model wants to execute a command. | Same behavior as `run/env`. The semantic distinction (read-only vs side-effecting) is for the model's benefit. | ✓ |
 
 ### Turn Object Schema (from live capture)
 
@@ -316,7 +315,7 @@ The server does not touch files or execute commands. The client is the execution
 6. Client presents each finding (vim diff split) or auto-applies (yolo mode)
 7. Client sends `run/resolve` for each finding:
 ```json
-{ "runId": "...", "resolution": { "category": "diff", "id": <findingId>, "action": "accepted" } }
+{ "run": "...", "resolution": { "category": "diff", "id": <findingId>, "action": "accepted" } }
 ```
 8. `action` values: `"accepted"`, `"rejected"`, `"modified"`. For commands: also include `output` and `isError`.
 9. After last finding is resolved, server auto-resumes the run and may produce more turns
@@ -324,12 +323,12 @@ The server does not touch files or execute commands. The client is the execution
 ### `ui/prompt` Notification Payload
 
 ```json
-{ "findingId": 1, "question": "What type of poem?", "options": [{ "label": "Haiku", "description": "Short uplifting haiku" }, { "label": "Other", "description": "None of the above." }], "runId": "..." }
+{ "findingId": 1, "question": "What type of poem?", "options": [{ "label": "Haiku", "description": "Short uplifting haiku" }, { "label": "Other", "description": "None of the above." }], "run": "..." }
 ```
 
 Options are `{ label, description }` objects. Client extracts `label` for display in `vim.ui.select`. If the server doesn't include an "Other" option, the client appends one. Selecting "Other" opens `vim.ui.input` for freeform text. Resolution:
 ```json
-{ "runId": "...", "resolution": { "category": "notification", "id": <findingId>, "action": "responded", "answer": "Haiku" } }
+{ "run": "...", "resolution": { "category": "notification", "id": <findingId>, "action": "responded", "answer": "Haiku" } }
 ```
 
 ### `editor/diff` Notification Payload
@@ -382,7 +381,7 @@ Managed as module-level locals in `client.lua`:
 | `last_requests` | table | Maps request `id` → `{ method, prompt }` for response correlation |
 | `project_path` | string/nil | Absolute path of current project |
 | `model_display` | string | Current model display name (alias or actual) |
-| `current_run_id` | string/nil | Active run identifier |
+| `current_run` | string/nil | Active run identifier |
 | `available_models` | table | Cached model list from `getModels` RPC. Each entry: `{ alias, actual, display, description?, target? }` |
 | `selected_model` | string/nil | Model chosen via `RummyModel`. Consumed (set to nil) on next `ask`/`act`, which sends `model` + `reset=true` to start a new run. |
 
@@ -391,44 +390,6 @@ Managed as module-level field in `commands.lua`:
 | Variable | Type | Purpose |
 |---|---|---|
 | `M._test_command` | string/nil | Saved test shell command for `RummyTest`/`RummyTestAuto` |
-
----
-
-## Persistence (storage.lua)
-
-### Storage File
-
-`stdpath("data")/rummy_labels.json` — one JSON file for all projects.
-
-### Schema
-
-```json
-{
-  "/absolute/project/path/": {
-    "label_to_run": { "Sonnet": "run-uuid-123", "Opus": "run-uuid-456" },
-    "run_to_label": { "run-uuid-123": "Sonnet", "run-uuid-456": "Opus" }
-  }
-}
-```
-
-### API
-
-| Function | Description |
-|---|---|
-| `get_label(run_id)` | Returns label string or nil |
-| `set_label(run_id, label)` | Bidirectional write. Handles remapping if run already had a label. |
-| `get_run_id(label)` | Lookup run from label |
-| `list_labels()` | All labels for current project, sorted |
-| `delete_label(label)` | Remove label and its run mapping |
-| `generate_auto_label(model_alias, is_fork, parent_id)` | Generates unique label: `Model`, `Model2`, `ModelFork`, `ModelFork2`, etc. |
-
-### Lifecycle
-
-- Labels are created automatically on first `run/step/completed` via `generate_auto_label`
-- Labels are deleted when `RummyClear` is called (cleans up current run's label)
-- Manual management via `RummyName`, `RummyRename`, `RummyDelete`
-
-**FIXME: No bulk cleanup. If the server loses a run, the label persists forever. Consider reconciliation on init via server's discover endpoint.**
 
 ---
 
@@ -550,7 +511,31 @@ Expression-based (`foldmethod=expr`). Fold markers use box-drawing characters (`
 4. Next `ask`/`act` call consumes `selected_model` → sends `{ model, reset: true }` in params
 5. Server starts a new run with the requested model
 6. `selected_model` is cleared after consumption (one-shot)
-7. Auto-label on `run/step/completed` reflects the new model name
+7. Run naming is server-owned — `RummyRename` sends `run/rename` RPC, `RummyRuns` sends `getRuns` RPC
+
+---
+
+## Usage Tracking
+
+The server sends cumulative totals in `turn.usage` within `run/step/completed` notifications. The client reads `prompt_tokens`, `completion_tokens`, and `cost` directly from this object — no client-side accumulation is needed.
+
+---
+
+## BTW Feature (Run Injection)
+
+`:AI... message` sends `run/inject { run, message }` to the server. This allows injecting a message into the current run without starting a new turn cycle. Requires an active run.
+
+---
+
+## Temperature
+
+Temperature is server-owned. The client sends `setTemperature` / `getTemperature` RPCs. Temperature is only sent during `init`, not on individual `ask`/`act` requests.
+
+---
+
+## Skills
+
+Skills are server-owned. The client queries available skills via `getSkills` RPC. `skill/add` sends only the skill `name` (not the text content). `skill/remove` sends the `name` to remove.
 
 ---
 

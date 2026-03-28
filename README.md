@@ -6,12 +6,12 @@
 
 - **Three interaction modes** -- Ask (`?`), Act (`:`), Run (`!`) -- with visual selection support
 - **Full vimdiff integration** -- scratch buffers, `do`/`dp`, selective hunk acceptance
-- **Multi-run session management** -- auto-labeled, switchable runs with fork support
+- **Multi-run session management** -- server-managed runs with fork support
 - **Configurable personas and toggleable skills** from markdown files
-- **Real-time statusline** -- persona, tokens, cost, temperature, turn status, yolo indicator
+- **Real-time statusline** -- persona, tokens, cost, turn status, yolo indicator
 - **Box-drawing fold markers** that never collide with content markdown
 - **Smart finding resolution** -- diffs, env commands, run commands, user prompts
-- **Temperature control** via keybindings, yolo mode for auto-accepting changes
+- **Server-owned temperature** via RPC, yolo mode for auto-accepting changes
 
 ## Requirements
 
@@ -88,6 +88,16 @@ Run a shell command locally, capture its output, and send it to the model for an
 :AI! make test
 ```
 
+### BTW (Run Injection)
+
+Inject a message into the current run without starting a new turn:
+
+```
+:AI... check the test output again
+```
+
+This sends `run/inject` to the server with the message text.
+
 ### Prefix Modifiers
 
 Double the prefix for a new session, triple for no context, quadruple to fork:
@@ -111,12 +121,10 @@ When the model proposes changes:
 
 ### Session Management
 
-- Runs are auto-labeled from the model alias on first turn (e.g., `Sonnet`, `Opus`)
-- `<leader>ar` to list and switch between labeled runs
-- `<leader>aM` to rename a run label
+- Run naming is server-managed
+- `<leader>ar` to list and switch between runs (queries server)
+- `<leader>aM` to rename the current run (sends to server)
 - `<leader>aX` to clear the current session
-
-Labels persist in `stdpath("data")/rummy_labels.json` across Neovim restarts.
 
 ## Commands
 
@@ -140,7 +148,7 @@ Labels persist in `stdpath("data")/rummy_labels.json` across Neovim restarts.
 
 | Command | Shorthand | nargs | Description |
 |---|---|---|---|
-| `RummyClear` | `:AI/clear` | 0 | Clear session, delete current label |
+| `RummyClear` | `:AI/clear` | 0 | Clear current session |
 | `RummyStop` | `:AI/stop` | 0 | Stop current generation |
 | `RummyModel` | `:AI/model` | `?` | Select model (picker or direct) |
 | `RummyPersona` | `:AI/persona` | 0 | Pick persona from markdown files |
@@ -149,17 +157,15 @@ Labels persist in `stdpath("data")/rummy_labels.json` across Neovim restarts.
 
 | Command | Shorthand | nargs | Description |
 |---|---|---|---|
-| `RummyName` | `:AI/name` | `?` | Label current run, or show current label |
-| `RummyRuns` | `:AI/runs` | 0 | List/switch labeled runs |
-| `RummyRename` | `:AI/rename` | `+` | Rename a label: `:RummyRename old new` |
-| `RummyDelete` | `:AI/delete` | 1 | Delete a label |
+| `RummyRuns` | `:AI/runs` | 0 | Query server for runs, list and switch |
+| `RummyRename` | `:AI/rename` | 1 | Rename current run: `:RummyRename <name>` (sends `run/rename` to server) |
 
 ### Temperature
 
 | Command | Shorthand | Description |
 |---|---|---|
-| `RummyTempUp` | -- | Increase temperature by 0.1 |
-| `RummyTempDown` | -- | Decrease temperature by 0.1 |
+| `RummyTempUp` | -- | Increase temperature by 0.1 (sends `setTemperature` RPC) |
+| `RummyTempDown` | -- | Decrease temperature by 0.1 (sends `setTemperature` RPC) |
 
 ### Context
 
@@ -292,7 +298,7 @@ All options are optional with sensible defaults.
 
 ## Statusline
 
-The plugin exposes a statusline component that displays: persona and model alias, active skill count, turn number, status icon, status text, token usage, cost, temperature, and yolo indicator.
+The plugin exposes a statusline component that displays: persona and model alias, turn number, status icon, status text, token usage, cost, and yolo indicator.
 
 ### Native statusline
 
@@ -314,16 +320,15 @@ require("lualine").setup({
 
 | Segment | Example | Description |
 |---|---|---|
-| Identity | `Coder:Sonnet+2` | Persona name, model alias, active skill count |
+| Identity | `Coder:Sonnet` | Persona name, model alias |
 | Turn | `[3] 󰔟 Thinking...` | Turn number, status icon, status text |
 | Tokens | `↓12.5k ↑1.2k` | Input/output token counts |
 | Cost | `$0.0342` | Cumulative run cost |
-| Temperature | `°0.8` | Current temperature (hidden at default) |
 | Yolo | `󰈻` | Shown when yolo mode is active |
 
 ## Architecture
 
-rummy.nvim is a thin Neovim client for the Rummy agent service. All AI logic lives server-side. The plugin handles user input capture, JSON-RPC 2.0 transport (over stdin/stdout to a headless background process, then WebSocket to the server), UI rendering with box-drawing fold markers, and local state management for labels and context visibility.
+rummy.nvim is a thin Neovim client for the Rummy agent service. All AI logic lives server-side. The plugin handles user input capture, JSON-RPC 2.0 transport (over stdin/stdout to a headless background process, then WebSocket to the server), UI rendering with box-drawing fold markers, and local state management for context visibility.
 
 See [ARCHITECTURE.md](./ARCHITECTURE.md) for the full design document, RPC protocol specification, module map, finding resolution lifecycle, and file visibility model.
 

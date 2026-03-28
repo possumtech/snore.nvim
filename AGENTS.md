@@ -15,15 +15,14 @@
 - [x] Core interaction: Ask, Act, Run with visual selection, range, modifiers (reset/noContext/fork)
 - [x] AI metacommand with prefix shorthands (`?`, `:`, `!`) and `/` subcommand routing
 - [x] History modal with markdown rendering, atomic turn replacement, folding
-- [x] Run labeling: name, rename, delete, list/switch, auto-label on first completion
-- [x] Label persistence via `stdpath("data")/rummy_labels.json`
+- [x] Run management: rename (server RPC), list/switch (server RPC)
 - [x] Context visibility: active, readOnly, ignore, drop (per file/pattern)
 - [x] Persona selection from `~/.rummy/personas/*.md`
 - [x] Model list caching from INIT and GETMODELS responses
 - [x] Model picker (`RummyModel` / `AI/model`) with optional direct name arg
 - [x] Model selection creates new run: stored choice consumed on next ask/act as `model` + `reset=true`
 - [x] Background process isolation (headless nvim + WebSocket bridge)
-- [x] `RummyClear` deletes current run's label from storage
+- [x] `RummyClear` resets the modal
 - [x] All AI/ subcommand routes explicitly mapped
 - [x] `RummyTest` redesigned: set command with args, run without args, prompt before send
 - [x] `RummyTestAuto` added: auto-run + auto-send results
@@ -37,7 +36,12 @@
 - [x] `RummyStop` / `AI/abort` → aborts pending diffs and stops background process (client-side only)
 - [x] `RummyDiscover` / `AI/discover` → fetches and logs server capabilities
 - [x] Act response handling: detects `status: "proposed"` with findings count
-- [x] `editor/diff` payloads confirmed: `{ findingId, type, file, patch, error, warning, runId }`
+- [x] Server-owned temperature via `setTemperature`/`getTemperature` RPCs
+- [x] Server-owned skills via `getSkills` RPC; `skill/add` sends only `name`
+- [x] Server-owned run naming via `run/rename` and `getRuns` RPCs
+- [x] Cumulative usage: server sends totals in `turn.usage`, client reads directly (no accumulation)
+- [x] BTW feature: `:AI... message` sends `run/inject { run, message }`
+- [x] `editor/diff` payloads confirmed: `{ findingId, type, file, patch, error, warning, run }`
 
 ### FIXME
 
@@ -45,15 +49,14 @@
 - [ ] **FIXME: Context commands are fire-and-forget.** No confirmation feedback from server.
 - [ ] **FIXME: 2 pre-existing visual_protocol_spec.lua test failures** (Run mode selection capture returns nil).
 - [x] ~~**FIXME: Phantom RPCs.**~~ `clear` and `stop` are client-side only — no RPC sent. `RummyClear` deletes the current run's label and resets the modal. `RummyStop` kills the background process.
-- [ ] **FIXME: Server methods not implemented.** `startRun`, `systemPrompt` exist but plugin doesn't use them. `skill/add` and `skill/remove` are implemented via `RummySkill` command.
 - [x] ~~**FIXME: Turn fields not rendered.**~~ `errors`, `warnings`, `infos`, `assistant.todo`, `assistant.known`, `assistant.unknown` are rendered inside the PACKETS section of each turn.
-- [ ] **FIXME: `temperature` param.** Server accepts `temperature` on ask/act but plugin never passes it.
+- [x] ~~**FIXME: `temperature` param.**~~ Temperature is now server-owned via `setTemperature`/`getTemperature` RPCs.
 
 ### Decided Against
 
 - ~~RummyRalph / AI/ralph~~ — removed
 - ~~RummyNextTask / AI/next_task~~ — removed
-- ~~RummySave / RummyLoad~~ — replaced by persistent label↔runId table
+- ~~RummySave / RummyLoad~~ — replaced by server-managed runs
 - ~~setModel RPC~~ — model selection creates a new run instead
 - ~~RummyTree / RummyFullTree~~ — replaced by RummyTest / RummyTestAuto
 - ~~context.lua module~~ — dead code, commands.lua sends RPC directly
@@ -61,4 +64,4 @@
 
 ### Open Questions
 
-- Storage pruning: consider reconciliation on init via server's discover endpoint
+- None currently tracked

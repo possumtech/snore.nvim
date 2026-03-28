@@ -623,5 +623,27 @@ describe("command sanity", function()
       assert.has_no.errors(function() vim.cmd("AI /stop") end)
       assert.is_not_nil(notifications[#notifications].msg:match("Stopped"))
     end)
+
+    it("AI ... sends run/inject when run is active", function()
+      local original = client.get_current_run
+      client.get_current_run = function() return "test_run" end
+
+      vim.cmd("AI ... fix the tests too")
+      assert.are.equals("run/inject", last_sent().method)
+      assert.are.equals("test_run", last_sent().params.run)
+      assert.are.equals("fix the tests too", last_sent().params.message)
+
+      client.get_current_run = original
+    end)
+
+    it("AI ... warns when no active run", function()
+      local original = client.get_current_run
+      client.get_current_run = function() return nil end
+
+      vim.cmd("AI ... some message")
+      assert.is_not_nil(notifications[#notifications].msg:match("No active run"))
+
+      client.get_current_run = original
+    end)
   end)
 end)
