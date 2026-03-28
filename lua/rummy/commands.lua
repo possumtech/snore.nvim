@@ -122,32 +122,10 @@ M.run = function(opts)
 
   local full_cmd = cmd .. (params ~= "" and (" " .. params) or "")
   local output = vim.fn.system(full_cmd)
-  local client = require("rummy.client")
-  local model = client.get_model_display()
-
-  vim.ui.input({ prompt = "Send to " .. model .. "? [Message/ESC to cancel]: " }, function(input)
-    if input then
-      local packet = string.format('<selection command="%s" type="output">\n%s\n</selection>%s', cmd, output, input)
-      local params = { 
-        prompt = packet,
-        projectBufferFiles = client.get_project_buffer_files()
-      }
-      
-      if opts.reset then
-        params.reset = true
-      elseif opts.noContext then
-        params.noContext = true
-        params.projectBufferFiles = {}
-      elseif opts.fork then
-        params.fork = true
-        params.runId = client.get_current_run_id()
-      else
-        params.runId = client.get_current_run_id()
-      end
-
-      client.send("act", params)
-    end
-  end)
+  local packet = string.format('<selection command="%s" type="output">\n%s\n</selection>', cmd, output)
+  opts.args = packet
+  local request_params = build_request_params(opts)
+  require("rummy.client").send("act", request_params)
 end
 
 M.setup = function()

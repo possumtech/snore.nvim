@@ -93,16 +93,13 @@ M.render_json_turn = function(run_id, data)
     request = user_prompt,
     request_method = "PROMPT",
     content = assistant.content,
-    reasoning_content = assistant.reasoning_content or assistant.reasoning,
+    reasoning_content = assistant.reasoning_content,
     todo = assistant.todo,
     known = assistant.known,
     unknown = assistant.unknown,
-    remark = data.remark or assistant.remark,
-    summary = data.summary or assistant.summary,
-    errors = data.errors,
-    warnings = data.warnings,
-    infos = data.infos,
-    usage = data.usage or assistant.usage,
+    summary = assistant.summary,
+    feedback = data.feedback,
+    usage = data.usage,
     is_complete = true
   }
 
@@ -195,19 +192,12 @@ M.render_turn = function(turn)
 
   -- Packets: everything else, collapsed by default
   local packet_lines = {}
-  add_packet(packet_lines, "HEADERS", turn.headers, true)
   add_packet(packet_lines, "SYSTEM", turn.system, false)
   add_packet(packet_lines, "TODO", turn.todo, true)
   add_packet(packet_lines, "UNKNOWN", turn.unknown, false)
   add_packet(packet_lines, "REASONING", turn.reasoning_content, false)
   add_packet(packet_lines, "CONTENT", turn.content, false)
-  add_packet(packet_lines, "REMARK", turn.remark, false)
-
-  add_packet(packet_lines, "ERRORS", turn.errors, true)
-  add_packet(packet_lines, "WARNINGS", turn.warnings, true)
-  add_packet(packet_lines, "INFOS", turn.infos, true)
-  add_packet(packet_lines, "HISTORY", turn.full_history, true)
-  add_packet(packet_lines, "COMMANDS", turn.commands, true)
+  add_packet(packet_lines, "FEEDBACK", turn.feedback, true)
   add_packet(packet_lines, "USAGE", turn.usage, true)
 
   add_section("PACKETS", packet_lines, "RummyBlock_CONTEXT", false)

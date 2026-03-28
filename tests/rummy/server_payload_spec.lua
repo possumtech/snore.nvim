@@ -81,14 +81,14 @@ describe("server payload handling", function()
     assert.is_not_nil(text:match("The file exists"))
   end)
 
-  it("renders warnings as promoted section", function()
+  it("renders feedback in packets", function()
     assert.has_no.errors(function()
-      ui.render_json_turn("run-warn", make_turn({
-        warnings = {{ content = "No summary provided.", protocol = "warning" }},
+      ui.render_json_turn("run-fb", make_turn({
+        feedback = { "warn: No summary provided." },
       }))
     end)
     local text = table.concat(vim.api.nvim_buf_get_lines(vim.fn.bufnr("Rummy History"), 0, -1, false), "\n")
-    assert.is_not_nil(text:match("WARNINGS"))
+    assert.is_not_nil(text:match("FEEDBACK"))
     assert.is_not_nil(text:match("No summary provided"))
   end)
 

@@ -174,7 +174,7 @@ local function handle_response(payload)
     log("DISCOVER: " .. vim.json.encode(result))
   elseif method == "FILESTATUS" then
     vim.schedule(function()
-      local vis = result.visibility
+      local vis = result.fidelity
       if vis then
         local path = result.path
         local hud = require("rummy.hud")
@@ -239,6 +239,7 @@ local function handle_run_completed(params, payload)
   if summary and summary ~= "" then
     run_status_text = summary
   else
+    -- Fall back through: next_todo → known (where the model often puts its answer)
     local next_todo = assistant.next_todo
     if next_todo and type(next_todo) == "table" then
       local desc = next_todo.description or next_todo.text
@@ -251,6 +252,14 @@ local function handle_run_completed(params, payload)
         end
       end
       run_status_text = desc
+    elseif assistant.known then
+      local known = assistant.known
+      if type(known) == "table" then
+        known = table.concat(known, ", ")
+      end
+      if known and known ~= "" then
+        run_status_text = tostring(known)
+      end
     end
   end
 
