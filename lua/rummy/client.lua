@@ -146,6 +146,12 @@ local function redraw_statusline()
   vim.cmd("redrawstatus")
 end
 
+local function safe_echo(text, hl)
+  local max = vim.o.columns - 1
+  if #text > max then text = text:sub(1, max - 1) .. "…" end
+  pcall(vim.api.nvim_echo, {{ text, hl or "None" }}, false, {})
+end
+
 -- Response/notification handlers (extracted for readability)
 
 local function handle_response(payload)
@@ -298,7 +304,7 @@ local function handle_run_completed(params, payload)
 
   -- Echo LAST so it persists on cmdline after all UI operations
   if display_text then
-    vim.api.nvim_echo({{ M.get_model_display() .. ": " .. display_text, "None" }}, false, {})
+    safe_echo(M.get_model_display() .. ": " .. display_text)
   end
 end
 
@@ -355,7 +361,7 @@ local function handle_run_progress(params)
     msg = msg .. ": …"
   end
   vim.schedule(function()
-    vim.api.nvim_echo({{ msg, status == "retrying" and "WarningMsg" or "None" }}, false, {})
+    safe_echo(msg, status == "retrying" and "WarningMsg" or nil)
     redraw_statusline()
 
     -- Show virtual text on project buffers during active turns
@@ -438,7 +444,7 @@ local function handle_error(payload)
     run_status_text = tostring(payload.error.message)
     local msg = M.get_model_display() .. " Error: " .. run_status_text
     require("rummy.hud").show(" " .. msg)
-    pcall(vim.api.nvim_echo, {{ msg, "ErrorMsg" }}, true, {})
+    safe_echo(msg, "ErrorMsg")
     redraw_statusline()
   end)
 end
