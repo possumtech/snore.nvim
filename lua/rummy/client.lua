@@ -410,8 +410,12 @@ local function handle_error(payload)
       is_initialized = false
       pending_queue = {}
     end
-    local msg = M.get_model_display() .. " Error: " .. tostring(payload.error.message)
+    run_status = "error"
+    run_status_text = tostring(payload.error.message)
+    local msg = M.get_model_display() .. " Error: " .. run_status_text
+    require("rummy.hud").show(" " .. msg)
     pcall(vim.api.nvim_echo, {{ msg, "ErrorMsg" }}, true, {})
+    redraw_statusline()
   end)
 end
 
