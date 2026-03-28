@@ -1,4 +1,4 @@
--- E2E Lifecycle Test: Create → Edit → Delete
+-- E2E Lifecycle Test: Create -> Edit -> Delete
 -- Requires a running Rummy server on port 3045.
 -- Run: nvim --headless -u tests/minimal_init.lua -c "luafile tests/e2e_lifecycle.lua"
 --
@@ -86,7 +86,6 @@ print("--- Phase 1: EDIT ---")
 local diffs_before = #captured_diffs
 client.send("act", {
   prompt = 'Edit the file ' .. test_file .. ' — change Line 1 to say "Line 1: Modified by Rummy" and leave Line 2 unchanged.',
-  projectBufferFiles = { test_file },
 })
 
 print("Waiting for edit response...")
@@ -111,8 +110,7 @@ pcall(vim.fn.delete, abs_create_file)
 diffs_before = #captured_diffs
 client.send("act", {
   prompt = 'Create a new file at ' .. create_file .. ' with content: "Created by Rummy e2e test"',
-  projectBufferFiles = { test_file },
-  runId = client.get_current_run_id(),
+  run = client.get_current_run(),
 })
 
 print("Waiting for create response...")
@@ -129,8 +127,7 @@ print("--- Phase 3: DELETE ---")
 diffs_before = #captured_diffs
 client.send("act", {
   prompt = 'Delete the file ' .. create_file,
-  projectBufferFiles = { test_file, create_file },
-  runId = client.get_current_run_id(),
+  run = client.get_current_run(),
 })
 
 print("Waiting for delete response...")

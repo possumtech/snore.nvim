@@ -32,26 +32,20 @@ local pending_queue = {}
 local last_requests = {} 
 local project_path = nil
 local model_display = "Rummy"
-local current_run_id = nil
+local current_run = nil
 local available_models = {}
 local selected_model = nil
-local active_skills = {}
 local interacted = false
-local temperature = nil
 local persona_name = nil
 local run_status = nil       -- "thinking" | "processing" | "retrying" | "completed"
 local run_turn = nil         -- current turn sequence number
 local run_status_text = nil  -- todo text or summary
-local run_tokens_in = 0      -- cumulative prompt tokens for active run
-local run_tokens_out = 0     -- cumulative completion tokens for active run
-local run_cost = nil         -- cumulative cost if server provides it
+local run_tokens_in = 0      -- cumulative from server
+local run_tokens_out = 0     -- cumulative from server
+local run_cost = nil         -- cumulative from server
 
 M.get_model_display = function()
-  if current_run_id then
-    local label = require("rummy.storage").get_label(current_run_id)
-    if label then return label end
-  end
-  return model_display
+  return current_run or model_display
 end
 
 M.notify = function(msg, level)
@@ -62,14 +56,14 @@ end
 
 M.has_interacted = function() return interacted end
 
-M.set_current_run_id = function(rid) current_run_id = rid end
-M.get_current_run_id = function() return current_run_id end
+M.set_current_run = function(rid) current_run = rid end
+M.get_current_run = function() return current_run end
 M.get_available_models = function() return available_models end
 M.set_selected_model = function(model)
   selected_model = model
   if model then
     model_display = tostring(model)
-    current_run_id = nil
+    current_run = nil
     M.reset_run_stats()
   end
 end
@@ -79,17 +73,17 @@ M.consume_selected_model = function()
   return m
 end
 
-M.get_active_skills = function() return active_skills end
-M.set_skill_active = function(name, is_active) active_skills[name] = is_active or nil end
-M.is_skill_active = function(name) return active_skills[name] == true end
-M.get_active_skill_count = function()
-  local n = 0
-  for _ in pairs(active_skills) do n = n + 1 end
-  return n
+-- Temperature: server owns state, we just send RPCs
+M.set_temperature = function(t)
+  M.send("setTemperature", { temperature = t })
 end
 
-M.get_temperature = function() return temperature end
-M.set_temperature = function(t) temperature = t end
+-- Skills: server owns state, client queries via getSkills
+M.query_skills = function(callback)
+  -- Response handled in handle_response GETSKILLS branch
+  M._skill_callback = callback
+  M.send("getSkills", {})
+end
 
 M.get_persona_name = function() return persona_name end
 M.set_persona_name = function(name) persona_name = name end
@@ -172,6 +166,43 @@ local function handle_response(payload)
     available_models = result
   elseif method == "DISCOVER" then
     log("DISCOVER: " .. vim.json.encode(result))
+  elseif method == "GETRUNS" then
+    vim.schedule(function()
+      if type(result) ~= "table" then return end
+      local items = {}
+      for _, r in ipairs(result) do
+        table.insert(items, r.run or r)
+      end
+      if #items == 0 then
+        M.notify("No runs found", vim.log.levels.INFO)
+        return
+      end
+      vim.ui.select(items, {
+        prompt = "Select Run:",
+        format_item = function(item)
+          for _, r in ipairs(result) do
+            if (r.run or r) == item then
+              return item .. " (" .. (r.type or "?") .. ", " .. (r.status or "?") .. ")"
+            end
+          end
+          return item
+        end,
+      }, function(choice)
+        if choice then
+          M.set_current_run(choice)
+          require("rummy.ui").show_run(choice)
+          M.notify("Switched to run '" .. choice .. "'")
+          redraw_statusline()
+        end
+      end)
+    end)
+  elseif method == "GETSKILLS" then
+    vim.schedule(function()
+      if M._skill_callback and type(result) == "table" then
+        M._skill_callback(result)
+        M._skill_callback = nil
+      end
+    end)
   elseif method == "FILESTATUS" then
     vim.schedule(function()
       local vis = result.fidelity
@@ -205,10 +236,10 @@ local function handle_response(payload)
 end
 
 local function handle_run_completed(params, payload)
-  local old_run_id = current_run_id
-  if params.runId then
-    if params.runId ~= current_run_id then M.reset_run_stats() end
-    current_run_id = params.runId
+  local old_run = current_run
+  if params.run then
+    if params.run ~= current_run then M.reset_run_stats() end
+    current_run = params.run
   end
   if not params.turn then return end
 
@@ -219,19 +250,12 @@ local function handle_run_completed(params, payload)
     model_display = tostring(display)
   end
 
-  local storage = require("rummy.storage")
-  if not storage.get_label(current_run_id) then
-    local req_meta = last_requests[payload.id] or {}
-    local is_fork = req_meta.params and req_meta.params.fork
-    local label = storage.generate_auto_label(M.get_model_display(), is_fork, old_run_id)
-    storage.set_label(current_run_id, label)
-  end
-
   local assistant = turn.assistant or {}
-  local usage = turn.usage or {}
-  if usage.prompt_tokens then run_tokens_in = run_tokens_in + usage.prompt_tokens end
-  if usage.completion_tokens then run_tokens_out = run_tokens_out + usage.completion_tokens end
-  if usage.cost then run_cost = (run_cost or 0) + usage.cost end
+  -- Server sends cumulative usage — no client-side accumulation needed
+  local cumulative = turn.cumulative or turn.usage or {}
+  if cumulative.prompt_tokens then run_tokens_in = cumulative.prompt_tokens end
+  if cumulative.completion_tokens then run_tokens_out = cumulative.completion_tokens end
+  if cumulative.cost then run_cost = cumulative.cost end
 
   run_turn = turn.sequence or run_turn
   run_status = "completed"
@@ -269,7 +293,7 @@ local function handle_run_completed(params, payload)
     hud.show((summary and "󰄬 " or "󰔟 ") .. display_text)
   end
   hud.clear_all_virtual_text()
-  require("rummy.ui").render_json_turn(params.runId, params.turn)
+  require("rummy.ui").render_json_turn(params.run, params.turn)
   redraw_statusline()
 
   -- Echo LAST so it persists on cmdline after all UI operations
@@ -290,7 +314,7 @@ local function handle_ui_prompt(params)
 
   local function send_answer(answer)
     M.send("run/resolve", {
-      runId = params.runId or current_run_id,
+      run = params.run or current_run,
       resolution = { category = "notification", id = params.findingId, action = "responded", answer = answer },
     })
   end
@@ -355,7 +379,7 @@ local function handle_command(method, params)
     local output = vim.fn.system(params.command)
     local is_error = vim.v.shell_error ~= 0
     M.send("run/resolve", {
-      runId = params.runId or current_run_id,
+      run = params.run or current_run,
       resolution = { category = "command", id = params.findingId, action = "accepted", output = output, isError = is_error },
     })
   end
@@ -368,7 +392,7 @@ local function handle_command(method, params)
     }, function(input)
       if input == nil then
         M.send("run/resolve", {
-          runId = params.runId or current_run_id,
+          run = params.run or current_run,
           resolution = { category = "command", id = params.findingId, action = "rejected" },
         })
       else

@@ -22,21 +22,16 @@ local function build_request_params(opts)
   local client = require("rummy.client")
   local params = {
     prompt = wrap_with_selection(opts.args, opts),
-    projectBufferFiles = client.get_project_buffer_files(),
   }
 
-  if opts.bang then
+  if opts.bang or opts.noContext then
     params.noContext = true
-    params.projectBufferFiles = {}
   end
 
   if opts.reset then
     params.reset = true
-  elseif opts.noContext then
-    params.noContext = true
-    params.projectBufferFiles = {}
-  else
-    params.runId = client.get_current_run_id()
+  elseif not opts.noContext and not opts.bang then
+    params.run = client.get_current_run()
   end
 
   if opts.fork then params.fork = true end
@@ -47,8 +42,6 @@ local function build_request_params(opts)
     params.reset = true
   end
 
-  local temp = client.get_temperature()
-  if temp then params.temperature = temp end
 
   return params
 end
@@ -167,69 +160,33 @@ M.setup = function()
     M.act(opts)
   end, { nargs = "*", range = true })
 
-  vim.api.nvim_create_user_command("RummyName", function(opts)
-    local client = require("rummy.client")
-    local storage = require("rummy.storage")
-    local rid = client.get_current_run_id()
-    if not rid then
-      require("rummy.client").notify("No active run to name", vim.log.levels.WARN)
-      return
-    end
-    if opts.args == "" then
-      local label = storage.get_label(rid)
-      require("rummy.client").notify("Active run is '" .. tostring(label or rid) .. "'", vim.log.levels.INFO)
-    else
-      storage.set_label(rid, opts.args)
-      require("rummy.ui").update_title()
-      require("rummy.client").notify("Run " .. rid .. " labeled as '" .. opts.args .. "'", vim.log.levels.INFO)
-    end
-  end, { nargs = "?" })
-
   vim.api.nvim_create_user_command("RummyRuns", function()
-    local storage = require("rummy.storage")
     local client = require("rummy.client")
-    local labels = storage.list_labels()
-    if #labels == 0 then
-      require("rummy.client").notify("No labeled runs found", vim.log.levels.INFO)
-      return
-    end
-    vim.ui.select(labels, {
-      prompt = "Select Rummy Run:",
-      format_item = function(item)
-        return item .. " (" .. storage.get_run_id(item) .. ")"
-      end,
-    }, function(choice)
-      if choice then
-        local rid = storage.get_run_id(choice)
-        client.set_current_run_id(rid)
-        require("rummy.ui").show_run(rid)
-        require("rummy.client").notify("Switched to run '" .. choice .. "'", vim.log.levels.INFO)
-      end
-    end)
+    -- TODO: getRuns response handler needed in client.lua to populate runs list
+    -- For now, send the RPC and notify
+    client.send("getRuns", {})
   end, {})
 
   vim.api.nvim_create_user_command("RummyRename", function(opts)
-    local storage = require("rummy.storage")
-    local old, new = opts.args:match("^(%S+)%s+(%S+)$")
-    if not old or not new then
-      require("rummy.client").notify("Usage: RummyRename <old> <new>", vim.log.levels.ERROR)
+    local client = require("rummy.client")
+    local new_name = opts.args
+    if new_name == "" then
+      require("rummy.client").notify("Usage: RummyRename <name>", vim.log.levels.ERROR)
       return
     end
-    local rid = storage.get_run_id(old)
-    if rid then
-      storage.set_label(rid, new)
-      require("rummy.ui").update_title()
-      require("rummy.client").notify("Renamed '" .. old .. "' to '" .. new .. "'", vim.log.levels.INFO)
-    else
-      require("rummy.client").notify("Label '" .. old .. "' not found", vim.log.levels.ERROR)
+    if not new_name:match("^[a-z_]+$") or #new_name > 20 then
+      require("rummy.client").notify("Name must be [a-z_], max 20 chars", vim.log.levels.ERROR)
+      return
     end
-  end, { nargs = "+" })
-
-  vim.api.nvim_create_user_command("RummyDelete", function(opts)
-    local storage = require("rummy.storage")
-    if opts.args == "" then return end
-    storage.delete_label(opts.args)
-    require("rummy.client").notify("Deleted label '" .. opts.args .. "'", vim.log.levels.INFO)
+    local run = client.get_current_run()
+    if not run then
+      require("rummy.client").notify("No active run to rename", vim.log.levels.WARN)
+      return
+    end
+    client.send("run/rename", { run = run, name = new_name })
+    client.set_current_run(new_name)
+    require("rummy.ui").update_title()
+    require("rummy.client").notify("Renamed to '" .. new_name .. "'", vim.log.levels.INFO)
   end, { nargs = 1 })
 
   vim.api.nvim_create_user_command("RummyRun", M.run, { nargs = "*", range = true })
@@ -256,8 +213,7 @@ M.setup = function()
         local packet = string.format('<selection command="%s" type="output">\n%s\n</selection>%s', M._test_command, output, input)
         client.send("act", {
           prompt = packet,
-          projectBufferFiles = client.get_project_buffer_files(),
-          runId = client.get_current_run_id(),
+          run = client.get_current_run(),
         })
       end
     end)
@@ -275,8 +231,7 @@ M.setup = function()
     local packet = string.format('<selection command="%s" type="output">\n%s\n</selection>', M._test_command, output)
     client.send("act", {
       prompt = packet,
-      projectBufferFiles = client.get_project_buffer_files(),
-      runId = client.get_current_run_id(),
+      run = client.get_current_run(),
     })
     require("rummy.client").notify("Test results sent to " .. client.get_model_display(), vim.log.levels.INFO)
   end, {})
@@ -390,58 +345,48 @@ M.setup = function()
     if opts.args ~= "" then
       local action, name = opts.args:match("^([+-])(.+)$")
       if action and name then
-        local path = skill_dir .. "/" .. name .. ".md"
         if action == "+" then
-          if vim.fn.filereadable(path) == 0 then
-            require("rummy.client").notify("Skill file not found: " .. path, vim.log.levels.ERROR)
-            return
-          end
-          local content = table.concat(vim.fn.readfile(path), "\n")
-          client.send("skill/add", { name = name, text = content })
-          client.set_skill_active(name, true)
-          require("rummy.client").notify("Skill added '" .. name .. "'", vim.log.levels.INFO)
+          client.send("skill/add", { name = name })
+          client.notify("Skill added '" .. name .. "'")
         else
           client.send("skill/remove", { name = name })
-          client.set_skill_active(name, false)
-          require("rummy.client").notify("Skill removed '" .. name .. "'", vim.log.levels.INFO)
+          client.notify("Skill removed '" .. name .. "'")
         end
         return
       end
     end
 
-    -- Picker: toggle skills on/off
+    -- Picker: query server for active skills, then show toggle UI
     local names, name_to_path = list_md_files(skill_dir)
     if not names then return end
 
-    vim.ui.select(names, {
-      prompt = "Toggle Rummy Skill:",
-      format_item = function(name)
-        return (client.is_skill_active(name) and "[+] " or "[ ] ") .. name
-      end,
-    }, function(choice)
-      if not choice then return end
-      if client.is_skill_active(choice) then
-        client.send("skill/remove", { name = choice })
-        client.set_skill_active(choice, false)
-        require("rummy.client").notify("Skill removed '" .. choice .. "'", vim.log.levels.INFO)
-      else
-        client.send("skill/add", { name = choice, text = read_md_file(name_to_path, choice) })
-        client.set_skill_active(choice, true)
-        require("rummy.client").notify("Skill added '" .. choice .. "'", vim.log.levels.INFO)
-      end
+    client.query_skills(function(active_list)
+      local active_set = {}
+      for _, s in ipairs(active_list or {}) do active_set[s] = true end
+
+      vim.ui.select(names, {
+        prompt = "Toggle Rummy Skill:",
+        format_item = function(name)
+          return (active_set[name] and "[+] " or "[ ] ") .. name
+        end,
+      }, function(choice)
+        if not choice then return end
+        if active_set[choice] then
+          client.send("skill/remove", { name = choice })
+          client.notify("Skill removed '" .. choice .. "'")
+        else
+          client.send("skill/add", { name = choice })
+          client.notify("Skill added '" .. choice .. "'")
+        end
+      end)
     end)
   end, { nargs = "?" })
 
   -- Session Management (client-side only — no phantom RPCs)
   vim.api.nvim_create_user_command("RummyClear", function()
     local client = require("rummy.client")
-    local storage = require("rummy.storage")
-    local rid = client.get_current_run_id()
-    if rid then
-      local label = storage.get_label(rid)
-      if label then storage.delete_label(label) end
-    end
-    client.set_current_run_id(nil)
+    client.set_current_run(nil)
+    client.reset_run_stats()
     require("rummy.ui").setup()
     require("rummy.client").notify("Session cleared", vim.log.levels.INFO)
   end, {})
@@ -452,20 +397,21 @@ M.setup = function()
     require("rummy.client").notify("Stopped", vim.log.levels.INFO)
   end, {})
 
+  -- Temperature: local display value, server owns actual state
+  local temp_display = 1.0
+
   vim.api.nvim_create_user_command("RummyTempUp", function()
     local client = require("rummy.client")
-    local t = client.get_temperature() or 1.0
-    t = math.min(2.0, math.floor((t + 0.1) * 10 + 0.5) / 10)
-    client.set_temperature(t)
-    require("rummy.client").notify("Temperature " .. string.format("%.1f", t), vim.log.levels.INFO)
+    temp_display = math.min(2.0, math.floor((temp_display + 0.1) * 10 + 0.5) / 10)
+    client.set_temperature(temp_display)
+    client.notify("Temperature " .. string.format("%.1f", temp_display))
   end, {})
 
   vim.api.nvim_create_user_command("RummyTempDown", function()
     local client = require("rummy.client")
-    local t = client.get_temperature() or 1.0
-    t = math.max(0.0, math.floor((t - 0.1) * 10 + 0.5) / 10)
-    client.set_temperature(t)
-    require("rummy.client").notify("Temperature " .. string.format("%.1f", t), vim.log.levels.INFO)
+    temp_display = math.max(0.0, math.floor((temp_display - 0.1) * 10 + 0.5) / 10)
+    client.set_temperature(temp_display)
+    client.notify("Temperature " .. string.format("%.1f", temp_display))
   end, {})
 
   -- Context management via Pattern-based Actions
@@ -513,10 +459,27 @@ M.setup = function()
       return
     end
 
+    -- BTW: :AI... message → run/inject
+    if args:sub(1, 3) == "..." then
+      local message = args:sub(4):gsub("^%s+", "")
+      local client = require("rummy.client")
+      local run = client.get_current_run()
+      if not run then
+        client.notify("No active run", vim.log.levels.WARN)
+        return
+      end
+      if message == "" then
+        client.notify("No message to inject", vim.log.levels.WARN)
+        return
+      end
+      client.send("run/inject", { run = run, message = message })
+      client.notify("Injected: " .. message)
+      return
+    end
+
     local first_char = args:sub(1, 1)
     local prefix_len = 0
     if first_char == "?" or first_char == ":" or first_char == "!" then
-      -- Count leading prefix chars
       while args:sub(prefix_len + 1, prefix_len + 1) == first_char do
         prefix_len = prefix_len + 1
       end
@@ -575,10 +538,8 @@ M.setup = function()
           status = "RummyStatus",
           persona = "RummyPersona",
           skill = "RummySkill",
-          name = "RummyName",
           runs = "RummyRuns",
           rename = "RummyRename",
-          delete = "RummyDelete",
           clear = "RummyClear",
           stop = "RummyStop",
           accept = "RummyAccept",

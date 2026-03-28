@@ -109,15 +109,11 @@ describe("server payload handling", function()
     end)
   end)
 
-  it("statusline shows run alias after render", function()
-    -- render_json_turn doesn't go through client dispatch, so we
-    -- simulate the state the client would set
-    client.set_current_run_id("run-sl-1")
-    require("rummy.storage").set_label("run-sl-1", "xpro")
-    ui.render_json_turn("run-sl-1", make_turn())
+  it("statusline shows run name after render", function()
+    client.set_current_run("ccp_1")
+    ui.render_json_turn("ccp_1", make_turn())
     local sl = require("rummy.statusline").text()
-    assert.is_not_nil(sl:match("xpro"))
-    require("rummy.storage").delete_label("xpro")
+    assert.is_not_nil(sl:match("ccp_1"))
   end)
 
   it("handles \\r\\n line endings in content", function()

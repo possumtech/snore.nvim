@@ -35,7 +35,6 @@ assert(last_params, "last_params should not be nil")
 assert(last_params.prompt:match("hello"))
 assert(last_params.reset == nil)
 assert(last_params.noContext == nil)
-assert(#last_params.projectBufferFiles > 0, "Should have project files")
 
 print("Testing AI ?? (reset)")
 last_params = nil
@@ -49,7 +48,6 @@ last_params = nil
 vim.cmd("AI ??? dumb-me")
 assert(last_params.prompt:match("dumb%-me"))
 assert(last_params.noContext == true)
-assert(#last_params.projectBufferFiles == 0)
 
 print("Testing AI : (act normal)")
 last_params = nil
@@ -65,13 +63,11 @@ print("Testing AI ::: (act dumb)")
 last_params = nil
 vim.cmd("AI ::: act-dumb")
 assert(last_params.noContext == true)
-assert(#last_params.projectBufferFiles == 0)
 
 print("Testing direct RummyAsk! (noContext via bang)")
 last_params = nil
 vim.cmd("RummyAsk! bang-me")
 assert(last_params.noContext == true)
-assert(#last_params.projectBufferFiles == 0)
 
 print("Testing RummyAskNew")
 last_params = nil
@@ -82,7 +78,6 @@ print("Testing RummyAskDumb")
 last_params = nil
 vim.cmd("RummyAskDumb ask-dumb")
 assert(last_params.noContext == true)
-assert(#last_params.projectBufferFiles == 0)
 
 print("Testing AI !! (run reset)")
 last_params = nil
@@ -100,7 +95,6 @@ last_params = nil
 vim.cmd("AI !!! echo dumb")
 if last_params then
   assert(last_params.noContext == true)
-  assert(#last_params.projectBufferFiles == 0)
 end
 
 print("Testing AI ???? (fork)")
@@ -108,36 +102,36 @@ last_params = nil
 vim.cmd("AI ???? fork-me")
 assert(last_params.fork == true)
 
-print("Testing runId continuity")
+print("Testing run continuity")
 local client_module = require("rummy.client")
 
--- Manually inject a runId to simulate a completed turn
-local mock_run_id = "test-run-unique-123"
+-- Manually inject a run to simulate a completed turn
+local mock_run = "test-run-unique-123"
 -- We need a way to set it. Let's trigger the logic that sets it.
 -- In client.lua, it's set in the run/step/completed handler.
 -- We can't easily call the private on_stdout, but we can verify our commands.lua
 -- logic by just setting the state if we can, or verifying that it's sent IF it exists.
 
 -- Actually, let's just use the real flow but with a longer wait and more logging
-print("Waiting for real runId from server...")
+print("Waiting for real run from server...")
 vim.cmd("AI? first-request")
-local success = vim.wait(15000, function() return client_module.get_current_run_id() ~= nil end)
+local success = vim.wait(15000, function() return client_module.get_current_run() ~= nil end)
 if not success then
-  print("Warning: Server didn't return runId in 15s, skipping continuity check.")
+  print("Warning: Server didn't return run in 15s, skipping continuity check.")
   -- Don't fail the whole test if the server is just slow/down
 else
-  local first_run_id = client_module.get_current_run_id()
-  assert(first_run_id ~= nil)
+  local first_run = client_module.get_current_run()
+  assert(first_run ~= nil)
 
   last_params = nil
   vim.cmd("AI? second-request")
-  assert(last_params.runId == first_run_id, "Second request should continue first runId")
+  assert(last_params.run == first_run, "Second request should continue first run")
 
-  print("Testing runId reset")
+  print("Testing run reset")
   last_params = nil
   vim.cmd("AI?? third-request-reset")
   assert(last_params.reset == true)
-  assert(last_params.runId == nil, "Reset should not send previous runId")
+  assert(last_params.run == nil, "Reset should not send previous run")
 end
 
 print("ALL PREFIX AND EXPLICIT COMMAND TESTS PASSED")

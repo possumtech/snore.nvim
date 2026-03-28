@@ -1,5 +1,4 @@
 local client = require("rummy.client")
-local storage = require("rummy.storage")
 local diff = require("rummy.diff")
 
 -- Mock state
@@ -201,11 +200,6 @@ describe("command sanity", function()
       assert.are.equals("act", last_sent().method)
       assert.is_true(last_sent().params.noContext)
     end)
-
-    it("all ask/act variants include projectBufferFiles", function()
-      vim.cmd("RummyAsk test")
-      assert.are.equals("table", type(last_sent().params.projectBufferFiles))
-    end)
   end)
 
   -- Run + Test commands
@@ -288,7 +282,7 @@ describe("command sanity", function()
         file = "AGENTS.md",
         patch = nil,
         error = "The SEARCH block matched multiple locations",
-        runId = "run-err-1",
+        run = "run-err-1",
       })
 
       assert.are.equals("run/resolve", last_sent().method)
@@ -304,7 +298,7 @@ describe("command sanity", function()
         patch = nil,
         warning = "Could not find the SEARCH block",
         error = nil,
-        runId = "run-err-3",
+        run = "run-err-3",
       })
 
       assert.are.equals("run/resolve", last_sent().method)
@@ -320,7 +314,7 @@ describe("command sanity", function()
         file = "foo.lua",
         patch = nil,
         error = nil,
-        runId = "run-err-2",
+        run = "run-err-2",
       })
       assert.are.equals(count_before, diff.pending_count())
     end)
@@ -345,13 +339,13 @@ describe("command sanity", function()
     end)
 
     it("RummyStop aborts pending diffs and stops", function()
-      local original_get_rid = client.get_current_run_id
-      client.get_current_run_id = function() return "test-run-123" end
+      local original_get_run = client.get_current_run
+      client.get_current_run = function() return "test-run-123" end
 
       assert.has_no.errors(function() vim.cmd("RummyStop") end)
       assert.is_not_nil(notifications[#notifications].msg:match("Stopped"))
 
-      client.get_current_run_id = original_get_rid
+      client.get_current_run = original_get_run
     end)
 
     it("RummyYolo toggles yolo mode", function()
@@ -364,56 +358,28 @@ describe("command sanity", function()
     end)
   end)
 
-  -- Storage commands
-  describe("storage commands", function()
-    it("RummyName with no run warns", function()
-      local original_get_rid = client.get_current_run_id
-      client.get_current_run_id = function() return nil end
-
-      vim.cmd("RummyName")
-      assert.is_not_nil(notifications[#notifications].msg:match("No active run"))
-
-      client.get_current_run_id = original_get_rid
+  -- Run management commands
+  describe("run management commands", function()
+    it("RummyRename rejects invalid names", function()
+      vim.cmd("RummyRename UPPERCASE")
+      assert.is_not_nil(notifications[#notifications].msg:match("a%-z_"))
     end)
 
-    it("RummyName sets label on current run", function()
-      local original_get_rid = client.get_current_run_id
-      client.get_current_run_id = function() return "test-run-456" end
+    it("RummyRename sends run/rename RPC", function()
+      local original = client.get_current_run
+      client.get_current_run = function() return "old_run" end
 
-      vim.cmd("RummyName my-label")
-      assert.are.equals("my-label", storage.get_label("test-run-456"))
+      vim.cmd("RummyRename new_name")
+      assert.are.equals("run/rename", last_sent().method)
+      assert.are.equals("old_run", last_sent().params.run)
+      assert.are.equals("new_name", last_sent().params.name)
 
-      -- Cleanup
-      storage.delete_label("my-label")
-      client.get_current_run_id = original_get_rid
+      client.get_current_run = original
     end)
 
-    it("RummyRename renames a label", function()
-      -- Set label and rename in immediate succession to avoid parallel clear_project races
-      storage.set_label("test-run-789", "old-name")
-      assert.are.equals("test-run-789", storage.get_run_id("old-name"))
-      storage.set_label("test-run-789", "new-name")
-      assert.is_nil(storage.get_run_id("old-name"))
-      assert.are.equals("test-run-789", storage.get_run_id("new-name"))
-
-      -- Cleanup
-      storage.delete_label("new-name")
-    end)
-
-    it("RummyRename with bad args shows usage", function()
-      vim.cmd("RummyRename only-one-arg")
-      assert.is_not_nil(notifications[#notifications].msg:match("Usage"))
-    end)
-
-    it("RummyDelete removes a label", function()
-      storage.set_label("test-run-del", "doomed")
-
-      vim.cmd("RummyDelete doomed")
-      assert.is_nil(storage.get_run_id("doomed"))
-    end)
-
-    it("RummyRuns does not crash with no labels", function()
-      assert.has_no.errors(function() vim.cmd("RummyRuns") end)
+    it("RummyRuns sends getRuns RPC", function()
+      vim.cmd("RummyRuns")
+      assert.are.equals("getRuns", last_sent().method)
     end)
   end)
 
@@ -446,7 +412,7 @@ describe("command sanity", function()
 
       local function send_answer(answer)
         client.send("run/resolve", {
-          runId = "run-abc",
+          run = "run-abc",
           resolution = { category = "notification", id = 42, action = "responded", answer = answer },
         })
       end
@@ -488,7 +454,7 @@ describe("command sanity", function()
 
       local function send_answer(answer)
         client.send("run/resolve", {
-          runId = "run-xyz",
+          run = "run-xyz",
           resolution = { category = "notification", id = 99, action = "responded", answer = answer },
         })
       end
@@ -542,7 +508,7 @@ describe("command sanity", function()
   describe("run/env notification", function()
     it("resolves with category command, output, and action accepted", function()
       client.send("run/resolve", {
-        runId = "run-env-1",
+        run = "run-env-1",
         resolution = {
           category = "command",
           id = 10,
@@ -563,7 +529,7 @@ describe("command sanity", function()
   describe("run/run notification", function()
     it("resolves rejected with category command when user denies", function()
       client.send("run/resolve", {
-        runId = "run-run-1",
+        run = "run-run-1",
         resolution = {
           category = "command",
           id = 20,
@@ -579,7 +545,7 @@ describe("command sanity", function()
 
     it("resolves accepted with output when user allows", function()
       client.send("run/resolve", {
-        runId = "run-run-2",
+        run = "run-run-2",
         resolution = {
           category = "command",
           id = 21,

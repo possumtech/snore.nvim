@@ -41,12 +41,12 @@ describe("live e2e", function()
   end)
 
   local function wait_for_turn(timeout_ms)
-    timeout_ms = timeout_ms or 30000
+    timeout_ms = timeout_ms or 15000
     local completed = false
     local ok = vim.wait(timeout_ms, function()
-      local rid = client.get_current_run_id()
+      local run = client.get_current_run()
       local status = client.get_run_status()
-      if rid and status == "completed" then
+      if run and status == "completed" then
         completed = true
         return true
       end
@@ -56,7 +56,7 @@ describe("live e2e", function()
   end
 
   local function wait_for_run_end(timeout_ms)
-    timeout_ms = timeout_ms or 30000
+    timeout_ms = timeout_ms or 15000
     -- Wait for the run to fully complete (no more progress after completed)
     wait_for_turn(timeout_ms)
     -- Give a bit more time for final notifications
@@ -69,7 +69,7 @@ describe("live e2e", function()
     local ok = wait_for_run_end(30000)
 
     assert.is_true(ok, "Run did not complete in time")
-    assert.is_not_nil(client.get_current_run_id(), "Run ID should be set")
+    assert.is_not_nil(client.get_current_run(), "Run should be set")
 
     -- Statusline should work without crash
     local sl = statusline.text()
@@ -86,7 +86,7 @@ describe("live e2e", function()
     local ok = wait_for_run_end(30000)
 
     assert.is_true(ok, "Run did not complete in time")
-    assert.is_not_nil(client.get_current_run_id())
+    assert.is_not_nil(client.get_current_run())
   end)
 
   it("model display updates from server response", function()
@@ -96,16 +96,6 @@ describe("live e2e", function()
     local display = client.get_model_display()
     assert.is_not_nil(display)
     assert.are_not.equals("Rummy", display, "Model display should update from server")
-  end)
-
-  it("auto-labels the run on first completion", function()
-    vim.cmd("RummyAsk! Say hi")
-    wait_for_run_end(30000)
-
-    local rid = client.get_current_run_id()
-    assert.is_not_nil(rid)
-    local label = require("rummy.storage").get_label(rid)
-    assert.is_not_nil(label, "Run should be auto-labeled")
   end)
 
   it("modal renders turn content", function()

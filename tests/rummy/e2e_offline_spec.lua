@@ -11,8 +11,8 @@ describe("rummy.nvim E2E Offline Server Handling", function()
     client.send("ping", {})
 
     -- Wait for the background job to exit
-    vim.wait(10000, function()
-      return not client.get_current_run_id() and true or false
+    vim.wait(5000, function()
+      return not client.get_current_run() and true or false
     end, 100)
 
     -- Client should be in a clean state, ready to reconnect on next command

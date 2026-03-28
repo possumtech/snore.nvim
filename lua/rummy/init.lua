@@ -3,7 +3,6 @@ local M = {}
 M.setup = function(opts)
   local cfg = require("rummy.config")
   cfg.setup(opts)
-  require("rummy.storage").clear_project()
   require("rummy.commands").setup()
   require("rummy.ui").setup()
   require("rummy.statusline").setup_highlights()
@@ -27,12 +26,7 @@ M.setup = function(opts)
     local skill_dir = cfg.get("skill_dir")
     local client = require("rummy.client")
     for _, name in ipairs(skill_names) do
-      local path = skill_dir .. "/" .. name .. ".md"
-      if vim.fn.filereadable(path) == 1 then
-        local content = table.concat(vim.fn.readfile(path), "\n")
-        client.send("skill/add", { name = name, text = content })
-        client.set_skill_active(name, true)
-      end
+      client.send("skill/add", { name = name })
     end
   end
 end

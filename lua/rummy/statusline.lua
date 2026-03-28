@@ -45,23 +45,21 @@ M.text = function()
   local client = require("rummy.client")
   local parts = {}
 
-  -- Persona:Alias+Skills
+  -- Persona:Alias
   local persona = client.get_persona_name()
   local alias = client.get_model_display()
-  local skills = client.get_active_skill_count()
 
-  if not client.has_interacted() and not client.get_current_run_id() then
+  if not client.has_interacted() and not client.get_current_run() then
     return ""
   end
 
   local identity = ""
   if persona then identity = persona .. ":" end
   identity = identity .. alias
-  if skills > 0 then identity = identity .. "+" .. skills end
   table.insert(parts, identity)
 
   -- Only show run details if there's an active run
-  if not client.get_current_run_id() then
+  if not client.get_current_run() then
     return table.concat(parts, "  ")
   end
 
@@ -82,12 +80,6 @@ M.text = function()
   local cost = client.get_run_cost()
   if cost then
     table.insert(parts, "$" .. string.format("%.4f", cost))
-  end
-
-  -- Temperature (only when non-default)
-  local temp = client.get_temperature()
-  if temp then
-    table.insert(parts, "°" .. string.format("%.1f", temp))
   end
 
   -- Yolo

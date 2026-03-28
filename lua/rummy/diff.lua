@@ -4,7 +4,7 @@
 --   1. editor/diff notifications arrive during a turn, one per proposed edit.
 --      Payload: { findingId, type, file, patch }
 --   2. Client applies the udiff patch to the filesystem, then sends run/resolve:
---      { runId, resolution: { category: "diff", id: findingId, action } }
+--      { run, resolution: { category: "diff", id: findingId, action } }
 --      action: "accepted" | "rejected" | "modified"
 --   3. Run is paused at status "proposed" until all findings are resolved.
 --   4. After last resolution, server auto-resumes the run.
@@ -52,14 +52,14 @@ local function cleanup()
 end
 
 local function resolve(finding, action)
-  local run_id = finding.runId or client.get_current_run_id()
+  local run_id = finding.run or client.get_current_run()
   local resolution = {
     category = "diff",
     id = finding.findingId,
     action = action,
   }
   log("RESOLVE: findingId=" .. tostring(finding.findingId) .. " action=" .. action)
-  client.send("run/resolve", { runId = run_id, resolution = resolution })
+  client.send("run/resolve", { run = run_id, resolution = resolution })
 end
 
 local function apply_patch_to_file(finding)
@@ -193,7 +193,7 @@ M.push = function(params)
     type = params.type or "diff",
     file = params.file or params.path,
     patch = params.patch,
-    runId = params.runId,
+    run = params.run,
   }
   log("PUSH: findingId=" .. tostring(finding.findingId) .. " file=" .. tostring(finding.file))
 
@@ -269,9 +269,9 @@ M.reject = function()
 end
 
 M.abort = function()
-  local run_id = client.get_current_run_id()
+  local run_id = client.get_current_run()
   if run_id then
-    client.send("run/abort", { runId = run_id })
+    client.send("run/abort", { run = run_id })
   end
   cleanup()
   pending = {}

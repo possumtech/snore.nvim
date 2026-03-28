@@ -112,7 +112,7 @@ describe("notification dispatch chain", function()
       end
       local params = {
         method = "run/step/completed",
-        params = vim.tbl_extend("force", { runId = "run-dispatch-1", turn = turn }, param_overrides or {}),
+        params = vim.tbl_extend("force", { run = "run-dispatch-1", turn = turn }, param_overrides or {}),
       }
       return params
     end
@@ -135,10 +135,10 @@ describe("notification dispatch chain", function()
       assert.are.equals("read: file.lua", client.get_run_status_text())
     end)
 
-    it("model info updates model_display", function()
-      dispatch(make_completed({}, { model = { alias = "sonnet-5", actual = "claude-sonnet-5" } }))
+    it("run name becomes the display", function()
+      dispatch(make_completed())
       local display = client.get_model_display()
-      assert.is_not_nil(display:match("sonnet%-5"))
+      assert.are.equals("run-dispatch-1", display)
     end)
 
     it("warnings array renders without crash", function()
@@ -149,12 +149,11 @@ describe("notification dispatch chain", function()
       end)
     end)
 
-    it("usage tokens accumulate", function()
-      dispatch(make_completed({ usage = { prompt_tokens = 200, completion_tokens = 100, total_tokens = 300 } }))
-      dispatch(make_completed({ usage = { prompt_tokens = 50, completion_tokens = 25, total_tokens = 75 } }))
+    it("cumulative usage from server sets tokens directly", function()
+      dispatch(make_completed({ cumulative = { prompt_tokens = 500, completion_tokens = 200 } }))
       local tok_in, tok_out = client.get_run_tokens()
-      assert.are.equals(250, tok_in)
-      assert.are.equals(125, tok_out)
+      assert.are.equals(500, tok_in)
+      assert.are.equals(200, tok_out)
     end)
 
     it("status is set to completed", function()
@@ -167,16 +166,15 @@ describe("notification dispatch chain", function()
       assert.are.equals(7, client.get_run_turn())
     end)
 
-    it("cost accumulates when provided", function()
-      dispatch(make_completed({ usage = { prompt_tokens = 0, completion_tokens = 0, cost = 0.0012 } }))
-      dispatch(make_completed({ usage = { prompt_tokens = 0, completion_tokens = 0, cost = 0.0008 } }))
+    it("cumulative cost from server sets cost directly", function()
+      dispatch(make_completed({ cumulative = { prompt_tokens = 0, completion_tokens = 0, cost = 0.0042 } }))
       local cost = client.get_run_cost()
-      assert.is_near(0.0020, cost, 0.00001)
+      assert.is_near(0.0042, cost, 0.00001)
     end)
 
     it("nil turn in params does not crash", function()
       assert.has_no.errors(function()
-        dispatch({ method = "run/step/completed", params = { runId = "run-nil-turn" } })
+        dispatch({ method = "run/step/completed", params = { run = "run-nil-turn" } })
       end)
     end)
   end)
@@ -207,9 +205,10 @@ describe("notification dispatch chain", function()
       assert.are.equals(5, client.get_run_turn())
     end)
 
-    it("model info updates display from progress", function()
-      dispatch({ method = "run/progress", params = { status = "thinking", model = { alias = "opus-5" } } })
-      assert.is_not_nil(client.get_model_display():match("opus%-5"))
+    it("progress does not crash with model info", function()
+      assert.has_no.errors(function()
+        dispatch({ method = "run/progress", params = { status = "thinking", model = { alias = "opus-5" } } })
+      end)
     end)
   end)
 
@@ -226,7 +225,7 @@ describe("notification dispatch chain", function()
       dispatch({
         method = "ui/prompt",
         params = {
-          runId = "run-prompt-1",
+          run = "run-prompt-1",
           findingId = 42,
           question = "Pick a style",
           options = {
@@ -252,7 +251,7 @@ describe("notification dispatch chain", function()
       dispatch({
         method = "ui/prompt",
         params = {
-          runId = "run-prompt-2",
+          run = "run-prompt-2",
           findingId = 43,
           question = "Choose",
           options = {
@@ -275,7 +274,7 @@ describe("notification dispatch chain", function()
       dispatch({
         method = "ui/prompt",
         params = {
-          runId = "run-prompt-3",
+          run = "run-prompt-3",
           findingId = 44,
           question = "Pick",
           options = { { label = "Haiku", description = "Poem" } },
@@ -301,7 +300,7 @@ describe("notification dispatch chain", function()
       dispatch({
         method = "ui/prompt",
         params = {
-          runId = "run-prompt-4",
+          run = "run-prompt-4",
           findingId = 45,
           question = "Pick",
           options = { { label = "A", description = "A" } },
@@ -323,7 +322,7 @@ describe("notification dispatch chain", function()
         dispatch({
           method = "ui/prompt",
           params = {
-            runId = "run-prompt-5",
+            run = "run-prompt-5",
             findingId = 46,
             question = "Pick",
             options = { { label = "X", description = "X" } },
@@ -346,7 +345,7 @@ describe("notification dispatch chain", function()
       dispatch({
         method = "ui/prompt",
         params = {
-          runId = "run-prompt-6",
+          run = "run-prompt-6",
           findingId = 47,
           question = "Pick",
           options = { { label = "A", description = "A" } },
@@ -368,7 +367,7 @@ describe("notification dispatch chain", function()
           type = "edit",
           file = "test.lua",
           patch = vim.NIL,
-          runId = "run-diff-1",
+          run = "run-diff-1",
         },
       })
 
@@ -387,7 +386,7 @@ describe("notification dispatch chain", function()
           file = "test.lua",
           patch = vim.NIL,
           warning = "Could not find SEARCH block",
-          runId = "run-diff-2",
+          run = "run-diff-2",
         },
       })
 
@@ -405,7 +404,7 @@ describe("notification dispatch chain", function()
           type = "edit",
           file = "test.lua",
           patch = vim.NIL,
-          runId = "run-diff-3",
+          run = "run-diff-3",
         },
       })
       assert.are.equals(before, diff.pending_count())
@@ -425,7 +424,7 @@ describe("notification dispatch chain", function()
       diff.set_yolo(false)
       dispatch({
         method = "run/env",
-        params = { command = "echo hello", findingId = 200, runId = "run-env-1" },
+        params = { command = "echo hello", findingId = 200, run = "run-env-1" },
       })
 
       assert.is_true(input_called)
@@ -442,7 +441,7 @@ describe("notification dispatch chain", function()
       diff.set_yolo(false)
       dispatch({
         method = "run/env",
-        params = { command = "ls", findingId = 201, runId = "run-env-2" },
+        params = { command = "ls", findingId = 201, run = "run-env-2" },
       })
 
       local msg = last_sent()
@@ -460,7 +459,7 @@ describe("notification dispatch chain", function()
       diff.set_yolo(false)
       dispatch({
         method = "run/run",
-        params = { command = "rm -rf /", findingId = 202, runId = "run-run-1" },
+        params = { command = "rm -rf /", findingId = 202, run = "run-run-1" },
       })
 
       local msg = last_sent()
@@ -480,7 +479,7 @@ describe("notification dispatch chain", function()
       diff.set_yolo(true)
       dispatch({
         method = "run/env",
-        params = { command = "echo yolo", findingId = 203, runId = "run-env-3" },
+        params = { command = "echo yolo", findingId = 203, run = "run-env-3" },
       })
       diff.set_yolo(false)
 
@@ -499,7 +498,7 @@ describe("notification dispatch chain", function()
       diff.set_yolo(false)
       dispatch({
         method = "run/run",
-        params = { command = "make build", findingId = 204, runId = "run-run-2" },
+        params = { command = "make build", findingId = 204, run = "run-run-2" },
       })
 
       local msg = last_sent()
@@ -517,7 +516,7 @@ describe("notification dispatch chain", function()
       diff.set_yolo(false)
       dispatch({
         method = "run/env",
-        params = { command = "echo hi", findingId = 205, runId = "run-env-4" },
+        params = { command = "echo hi", findingId = 205, run = "run-env-4" },
       })
 
       local msg = last_sent()
@@ -534,7 +533,7 @@ describe("notification dispatch chain", function()
         dispatch({
           method = "run/step/completed",
           params = {
-            runId = "run-resilience-1",
+            run = "run-resilience-1",
             turn = {
               sequence = 1,
               user = "hello",
@@ -577,7 +576,7 @@ describe("notification dispatch chain", function()
       assert.has_no.errors(function()
         dispatch({
           method = "ui/prompt",
-          params = { runId = "run-r-2", findingId = 1, question = "?", options = {} },
+          params = { run = "run-r-2", findingId = 1, question = "?", options = {} },
         })
       end)
       assert.is_true(select_called)
@@ -588,7 +587,7 @@ describe("notification dispatch chain", function()
         dispatch({
           method = "run/step/completed",
           params = {
-            runId = "run-r-3",
+            run = "run-r-3",
             model = vim.NIL,
             turn = {
               sequence = 1,
