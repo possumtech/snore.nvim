@@ -251,8 +251,8 @@ local function handle_run_completed(params, payload)
   end
 
   local assistant = turn.assistant or {}
-  -- Server sends cumulative usage — no client-side accumulation needed
-  local cumulative = turn.cumulative or turn.usage or {}
+  -- Server sends cumulative usage in turn.usage
+  local cumulative = turn.usage or {}
   if cumulative.prompt_tokens then run_tokens_in = cumulative.prompt_tokens end
   if cumulative.completion_tokens then run_tokens_out = cumulative.completion_tokens end
   if cumulative.cost then run_cost = cumulative.cost end

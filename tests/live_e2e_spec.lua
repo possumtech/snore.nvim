@@ -101,7 +101,9 @@ describe("live e2e", function()
   it("modal renders turn content", function()
     vim.cmd("RummyToggle")
     vim.cmd("RummyAsk! What is the capital of Japan? One word.")
-    wait_for_run_end(30000)
+    wait_for_run_end()
+    -- Let scheduled render callbacks complete
+    vim.wait(500, function() return false end)
 
     local bufnr = vim.fn.bufnr("Rummy History")
     assert.are_not.equals(-1, bufnr, "History buffer should exist")
