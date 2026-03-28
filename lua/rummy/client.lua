@@ -67,7 +67,11 @@ M.get_current_run_id = function() return current_run_id end
 M.get_available_models = function() return available_models end
 M.set_selected_model = function(model)
   selected_model = model
-  if model then model_display = tostring(model) end
+  if model then
+    model_display = tostring(model)
+    current_run_id = nil
+    M.reset_run_stats()
+  end
 end
 M.consume_selected_model = function()
   local m = selected_model
@@ -131,6 +135,8 @@ vim.api.nvim_create_autocmd("BufEnter", {
     if not interacted or not is_initialized then return end
     local name = vim.api.nvim_buf_get_name(0)
     if name == "" or not M.is_project_file(name) then return end
+    local stat = vim.loop.fs_stat(name)
+    if not stat or stat.type ~= "file" then return end
     local hud = require("rummy.hud")
     if not hud.get_buffer_visibility() then
       M.send("fileStatus", { path = M.get_relative_path(name) })
@@ -438,9 +444,9 @@ local function start_background_job()
       background_job = nil
       is_initialized = false
       init_pending = false
-      if code ~= 0 and code ~= 143 and code ~= 129 then
+      if code and code ~= 0 and code ~= 143 and code ~= 129 then
         vim.schedule(function()
-          log("Background process exited with code " .. code .. " — will reconnect on next command")
+          log("Background process exited with code " .. tostring(code) .. " — will reconnect on next command")
         end)
       end
     end,
@@ -506,7 +512,8 @@ M.get_project_buffer_files = function()
   for _, buf in ipairs(bufs) do
     if vim.api.nvim_buf_is_loaded(buf) then
       local name = vim.api.nvim_buf_get_name(buf)
-      if name ~= "" and vim.loop.fs_stat(name) then
+      local stat = name ~= "" and vim.loop.fs_stat(name)
+      if stat and stat.type == "file" then
         if not name:match("Rummy History$") and M.is_project_file(name) then
           table.insert(files, M.get_relative_path(name))
         end

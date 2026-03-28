@@ -9,8 +9,9 @@ export XDG_CACHE_HOME="/tmp/rummy-nvim-demo/cache"
 
 mkdir -p "$XDG_CONFIG_HOME/nvim"
 
-# Wipe previous logs
+# Wipe previous logs and lua cache
 rm -f /tmp/rummy_client.log /tmp/rummy_background.log
+rm -rf "$XDG_CACHE_HOME/nvim/luac"
 
 # We no longer need to manually install luarocks or dependencies here.
 # lazy.nvim v11+ will handle this automatically using hererocks and the local .rockspec.
