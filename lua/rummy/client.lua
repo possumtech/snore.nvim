@@ -147,7 +147,7 @@ local function redraw_statusline()
 end
 
 local function safe_echo(text, hl)
-  local max = vim.o.columns - 10
+  local max = vim.o.columns * vim.o.cmdheight - 1
   if #text > max then text = text:sub(1, max - 1) .. "…" end
   pcall(vim.api.nvim_echo, {{ text, hl or "None" }}, false, {})
 end
@@ -350,8 +350,8 @@ local function handle_run_progress(params)
   run_status = status
   if seq then run_turn = seq end
 
-  -- Clear stale status text when a new turn starts thinking
-  if status == "thinking" then
+  -- Clear stale status text only at the start of a new run (turn 0)
+  if status == "thinking" and seq == 0 then
     run_status_text = nil
   end
 

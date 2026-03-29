@@ -150,9 +150,14 @@ M.render_turn = function(turn)
   local function render_value(val, wrap)
     local lines = {}
     if val == nil or val == vim.NIL then return lines end
-    local text = type(val) == "table" and vim.inspect(val) or tostring(val)
-    if text == "" or text == "null" or text == "{}" then return lines end
-    if wrap then table.insert(lines, "```json") end
+    local text
+    if type(val) == "table" then
+      text = vim.inspect(val)
+    else
+      text = tostring(val)
+    end
+    if text == "" or text == "null" or text == "{}" or text == "{ }" then return lines end
+    if wrap then table.insert(lines, "```") end
     emit(lines, text)
     if wrap then table.insert(lines, "```") end
     table.insert(lines, "")
