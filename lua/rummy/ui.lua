@@ -76,41 +76,33 @@ local function clear_buffer()
   turn_marks = {}
 end
 
-M.render_json_turn = function(run_id, data)
-  if is_empty(data) then return end
-  local assistant = type(data.assistant) == "table" and data.assistant or {}
-  local sequence = data.sequence or data.turn
-
-  -- Strip tool metadata preamble from user field
-  local user_prompt = data.user or ""
-  user_prompt = user_prompt:gsub("^required_tools:[^\n]*\nallowed_tools:[^\n]*\n\n", "")
+-- Render the full run state from a run/state notification.
+-- Replaces the modal content with the current state snapshot.
+M.render_run_state = function(run_id, state)
+  if is_empty(state) then return end
 
   local turn = {
-    id = run_id .. "-" .. tostring(sequence ~= nil and sequence or os.time()),
-    display_id = sequence,
+    id = run_id .. "-" .. tostring(state.turn or os.time()),
+    display_id = state.turn,
     run_id = run_id,
-    system = data.system,
-    request = user_prompt,
-    request_method = "PROMPT",
-    content = assistant.content,
-    reasoning_content = assistant.reasoning_content,
-    todo = assistant.todo,
-    known = assistant.known,
-    unknown = assistant.unknown,
-    summary = assistant.summary,
-    feedback = data.feedback,
-    usage = data.usage,
-    is_complete = true
+    summary = state.summary,
+    unknowns = state.unknowns,
+    history = state.history,
+    proposed = state.proposed,
+    telemetry = state.telemetry,
+    status = state.status,
   }
 
-  -- Store turn in history
-  run_history[run_id] = run_history[run_id] or {}
-  table.insert(run_history[run_id], turn)
+  -- Store state per run for switching
+  run_history[run_id] = { turn }
 
   -- If this is a different run, clear and switch
   if run_id ~= active_run_id then
     clear_buffer()
     active_run_id = run_id
+  else
+    -- Same run — replace content
+    clear_buffer()
   end
 
   M.render_turn(turn)
@@ -186,24 +178,41 @@ M.render_turn = function(turn)
 
   -- 1. Turn Header
   table.insert(hl_marks, { group = "RummyTurnHeader", start = #all_lines, count = 2, open = true })
-  table.insert(all_lines, "── Turn " .. tostring(turn.display_id or turn.id) .. " ──")
+  table.insert(all_lines, "── " .. tostring(turn.run_id or "run") .. " [" .. tostring(turn.display_id or "?") .. "] " .. tostring(turn.status or "") .. " ──")
   table.insert(all_lines, "")
 
-  -- Promoted sections: the daily-driver view
-  local request_title = tostring(turn.request_method or "PROMPT"):upper()
-  add_section(request_title, render_value(turn.request, false), "RummyBlock_REQUEST", true)
-  add_section("KNOWN", render_value(turn.known, false), "RummyBlock_KNOWN", false)
+  -- Promoted sections
   add_section("SUMMARY", render_value(turn.summary, false), "RummyBlock_SUMMARY", true)
+  add_section("UNKNOWNS", render_value(turn.unknowns, true), "RummyBlock_KNOWN", false)
 
-  -- Packets: everything else, collapsed by default
+  -- Render history as structured list
+  local history_lines = {}
+  if turn.history and type(turn.history) == "table" then
+    for _, item in ipairs(turn.history) do
+      if type(item) ~= "table" then goto continue end
+      local tool = tostring(item.tool or "?")
+      local target = tostring(item.target or "")
+      local status = tostring(item.status or "")
+      local prefix = "[" .. tool .. "] " .. target
+      if status ~= "" then prefix = prefix .. " (" .. status .. ")" end
+      emit(history_lines, prefix)
+      if item.value and item.value ~= "" then
+        emit(history_lines, "  " .. tostring(item.value):sub(1, 200))
+      end
+      ::continue::
+    end
+    if #history_lines > 0 then table.insert(history_lines, "") end
+  end
+
+  -- Packets
   local packet_lines = {}
-  add_packet(packet_lines, "SYSTEM", turn.system, false)
-  add_packet(packet_lines, "TODO", turn.todo, true)
-  add_packet(packet_lines, "UNKNOWN", turn.unknown, false)
-  add_packet(packet_lines, "REASONING", turn.reasoning_content, false)
-  add_packet(packet_lines, "CONTENT", turn.content, false)
-  add_packet(packet_lines, "FEEDBACK", turn.feedback, true)
-  add_packet(packet_lines, "USAGE", turn.usage, true)
+  if #history_lines > 0 then
+    table.insert(packet_lines, "──── HISTORY ────")
+    table.insert(packet_lines, "")
+    for _, l in ipairs(history_lines) do table.insert(packet_lines, l) end
+  end
+  add_packet(packet_lines, "PROPOSED", turn.proposed, true)
+  add_packet(packet_lines, "TELEMETRY", turn.telemetry, true)
 
   add_section("PACKETS", packet_lines, "RummyBlock_CONTEXT", false)
 
@@ -307,10 +316,6 @@ M.show_run = function(run_id)
     M.render_turn(turn)
   end
   M.update_title()
-end
-
-M.render_diff = function(params)
-  M.render_turn({ id = "diff-" .. os.time(), request_method = "DIFF", request = "Proposed change", diffs = { params }, is_complete = true })
 end
 
 M.toggle = function()

@@ -67,6 +67,32 @@ local function dispatch(payload)
   client._test_handle_notification(payload)
 end
 
+local function make_state(overrides)
+  local state = {
+    run = "run-dispatch-1",
+    turn = 1,
+    status = "running",
+    summary = nil,
+    history = {},
+    unknowns = {},
+    proposed = {},
+    telemetry = {
+      modelAlias = "xpro",
+      model = "test-model",
+      temperature = 0.7,
+      context_size = 32768,
+      prompt_tokens = 100,
+      completion_tokens = 50,
+      total_tokens = 150,
+      cost = 0.001,
+    },
+  }
+  if overrides then
+    for k, v in pairs(overrides) do state[k] = v end
+  end
+  return state
+end
+
 describe("notification dispatch chain", function()
   before_each(function()
     rummy.setup({ port = 3045 })
@@ -78,104 +104,186 @@ describe("notification dispatch chain", function()
     restore_mocks()
   end)
 
-  -- ── run/step/completed ──────────────────────────────────────────────
+  -- ── run/state ──────────────────────────────────────────────────────
 
-  describe("run/step/completed", function()
-    local function make_completed(turn_overrides, param_overrides)
-      local turn = {
-        sequence = 1,
-        system = "You are an assistant.",
-        user = "Hello",
-        errors = {},
-        warnings = {},
-        infos = {},
-        assistant = {
-          content = vim.NIL,
-          reasoning_content = vim.NIL,
-          todo = {},
-          next_todo = vim.NIL,
-          known = vim.NIL,
-          unknown = vim.NIL,
-          summary = vim.NIL,
-        },
-        usage = { prompt_tokens = 100, completion_tokens = 50, total_tokens = 150 },
-        model = { alias = "xpro", actual = "x-ai/grok-4", display = "xpro" },
-      }
-      if turn_overrides then
-        for k, v in pairs(turn_overrides) do
-          if k == "assistant" then
-            for ak, av in pairs(v) do turn.assistant[ak] = av end
-          else
-            turn[k] = v
-          end
-        end
-      end
-      local params = {
-        method = "run/step/completed",
-        params = vim.tbl_extend("force", { run = "run-dispatch-1", turn = turn }, param_overrides or {}),
-      }
-      return params
-    end
-
+  describe("run/state", function()
     it("all-null optional fields do not crash", function()
       assert.has_no.errors(function()
-        dispatch(make_completed())
+        dispatch({
+          method = "run/state",
+          params = make_state({
+            summary = vim.NIL,
+            history = vim.NIL,
+            unknowns = vim.NIL,
+            proposed = vim.NIL,
+            telemetry = vim.NIL,
+          }),
+        })
       end)
     end)
 
     it("summary sets run_status_text", function()
-      dispatch(make_completed({ assistant = { summary = "Done reading files." } }))
+      dispatch({
+        method = "run/state",
+        params = make_state({ summary = "Done reading files." }),
+      })
       assert.are.equals("Done reading files.", client.get_run_status_text())
     end)
 
-    it("next_todo falls back to tool:argument when description is nil", function()
-      dispatch(make_completed({
-        assistant = { next_todo = { description = vim.NIL, tool = "read", argument = "file.lua" } },
-      }))
-      assert.are.equals("read: file.lua", client.get_run_status_text())
-    end)
-
     it("run name becomes the display", function()
-      dispatch(make_completed())
+      dispatch({
+        method = "run/state",
+        params = make_state(),
+      })
       local display = client.get_model_display()
       assert.are.equals("run-dispatch-1", display)
     end)
 
-    it("warnings array renders without crash", function()
-      assert.has_no.errors(function()
-        dispatch(make_completed({
-          warnings = {{ content = "Low context budget", protocol = "warning" }},
-        }))
-      end)
-    end)
-
-    it("usage usage from server sets tokens directly", function()
-      dispatch(make_completed({ usage = { prompt_tokens = 500, completion_tokens = 200 } }))
+    it("telemetry tokens are set directly", function()
+      dispatch({
+        method = "run/state",
+        params = make_state({
+          telemetry = {
+            modelAlias = "xpro",
+            prompt_tokens = 500,
+            completion_tokens = 200,
+            cost = 0.005,
+          },
+        }),
+      })
       local tok_in, tok_out = client.get_run_tokens()
       assert.are.equals(500, tok_in)
       assert.are.equals(200, tok_out)
     end)
 
-    it("status is set to completed", function()
-      dispatch(make_completed())
+    it("status is set from state", function()
+      dispatch({
+        method = "run/state",
+        params = make_state({ status = "completed" }),
+      })
       assert.are.equals("completed", client.get_run_status())
     end)
 
     it("turn sequence is tracked", function()
-      dispatch(make_completed({ sequence = 7 }))
+      dispatch({
+        method = "run/state",
+        params = make_state({ turn = 7 }),
+      })
       assert.are.equals(7, client.get_run_turn())
     end)
 
-    it("usage cost from server sets cost directly", function()
-      dispatch(make_completed({ usage = { prompt_tokens = 0, completion_tokens = 0, cost = 0.0042 } }))
+    it("cost from telemetry sets cost directly", function()
+      dispatch({
+        method = "run/state",
+        params = make_state({
+          telemetry = {
+            modelAlias = "xpro",
+            prompt_tokens = 0,
+            completion_tokens = 0,
+            cost = 0.0042,
+          },
+        }),
+      })
       local cost = client.get_run_cost()
       assert.is_near(0.0042, cost, 0.00001)
     end)
 
-    it("nil turn in params does not crash", function()
+    it("nil params does not crash", function()
       assert.has_no.errors(function()
-        dispatch({ method = "run/step/completed", params = { run = "run-nil-turn" } })
+        dispatch({ method = "run/state", params = {} })
       end)
+    end)
+
+    it("proposed with prompt_user triggers vim.ui.select", function()
+      local select_called = false
+      vim.ui.select = function(items, opts, on_choice)
+        select_called = true
+        on_choice(items[1])
+      end
+
+      dispatch({
+        method = "run/state",
+        params = make_state({
+          proposed = {
+            {
+              key = "/:prompt_user/1",
+              tool = "prompt_user",
+              target = "Pick a style",
+              value = {
+                { label = "Haiku", description = "Short poem" },
+                { label = "Limerick", description = "Funny verse" },
+              },
+            },
+          },
+        }),
+      })
+
+      assert.is_true(select_called)
+    end)
+
+    it("proposed with edit queues diff finding", function()
+      dispatch({
+        method = "run/state",
+        params = make_state({
+          proposed = {
+            {
+              key = "/:edit/1",
+              tool = "edit",
+              target = "test.lua",
+              value = "--- a/test.lua\n+++ b/test.lua\n@@ -1,1 +1,1 @@\n-old\n+new\n",
+            },
+          },
+        }),
+      })
+
+      assert.is_true(diff.pending_count() > 0)
+    end)
+
+    it("proposed with null patch auto-rejects via diff.push", function()
+      dispatch({
+        method = "run/state",
+        params = make_state({
+          proposed = {
+            {
+              key = "/:edit/1",
+              tool = "edit",
+              target = "test.lua",
+              value = vim.NIL,
+            },
+          },
+        }),
+      })
+
+      local msg = last_sent()
+      assert.are.equals("run/resolve", msg.method)
+      assert.are.equals("reject", msg.params.resolution.action)
+      assert.are.equals("/:edit/1", msg.params.resolution.key)
+    end)
+
+    it("proposed with env triggers command execution", function()
+      vim.ui.input = function(opts, on_confirm)
+        on_confirm("")
+      end
+      vim.fn.system = function() return "output text\n" end
+      diff.set_yolo(false)
+
+      dispatch({
+        method = "run/state",
+        params = make_state({
+          proposed = {
+            {
+              key = "/:env/1",
+              tool = "env",
+              target = "echo hello",
+              value = nil,
+            },
+          },
+        }),
+      })
+
+      local msg = last_sent()
+      assert.are.equals("run/resolve", msg.method)
+      assert.are.equals("accept", msg.params.resolution.action)
     end)
   end)
 
@@ -212,342 +320,16 @@ describe("notification dispatch chain", function()
     end)
   end)
 
-  -- ── ui/prompt ───────────────────────────────────────────────────────
-
-  describe("ui/prompt", function()
-    it("normal options trigger vim.ui.select with labels + Other", function()
-      local picked_items = nil
-      vim.ui.select = function(items, opts, on_choice)
-        picked_items = items
-        on_choice(nil)
-      end
-
-      dispatch({
-        method = "ui/prompt",
-        params = {
-          run = "run-prompt-1",
-          findingId = 42,
-          question = "Pick a style",
-          options = {
-            { label = "Haiku", description = "Short poem" },
-            { label = "Limerick", description = "Funny verse" },
-          },
-        },
-      })
-
-      assert.are.equals(3, #picked_items)
-      assert.are.equals("Haiku", picked_items[1])
-      assert.are.equals("Limerick", picked_items[2])
-      assert.are.equals("Other - Free Response", picked_items[3])
-    end)
-
-    it("server Other is stripped and our Other appended", function()
-      local picked_items = nil
-      vim.ui.select = function(items, opts, on_choice)
-        picked_items = items
-        on_choice(nil)
-      end
-
-      dispatch({
-        method = "ui/prompt",
-        params = {
-          run = "run-prompt-2",
-          findingId = 43,
-          question = "Choose",
-          options = {
-            { label = "Yes", description = "Agree" },
-            { label = "Other", description = "None of the above" },
-          },
-        },
-      })
-
-      assert.are.equals(2, #picked_items)
-      assert.are.equals("Yes", picked_items[1])
-      assert.are.equals("Other - Free Response", picked_items[2])
-    end)
-
-    it("user selects real option sends resolve with responded", function()
-      vim.ui.select = function(items, opts, on_choice)
-        on_choice("Haiku")
-      end
-
-      dispatch({
-        method = "ui/prompt",
-        params = {
-          run = "run-prompt-3",
-          findingId = 44,
-          question = "Pick",
-          options = { { label = "Haiku", description = "Poem" } },
-        },
-      })
-
-      local msg = last_sent()
-      assert.are.equals("run/resolve", msg.method)
-      assert.are.equals("notification", msg.params.resolution.category)
-      assert.are.equals("responded", msg.params.resolution.action)
-      assert.are.equals("Haiku", msg.params.resolution.answer)
-      assert.are.equals(44, msg.params.resolution.id)
-    end)
-
-    it("user selects Other triggers vim.ui.input and sends typed answer", function()
-      vim.ui.select = function(items, opts, on_choice)
-        on_choice("Other - Free Response")
-      end
-      vim.ui.input = function(opts, on_confirm)
-        on_confirm("custom answer")
-      end
-
-      dispatch({
-        method = "ui/prompt",
-        params = {
-          run = "run-prompt-4",
-          findingId = 45,
-          question = "Pick",
-          options = { { label = "A", description = "A" } },
-        },
-      })
-
-      local msg = last_sent()
-      assert.are.equals("run/resolve", msg.method)
-      assert.are.equals("custom answer", msg.params.resolution.answer)
-    end)
-
-    it("user cancels select (nil) does not crash and no resolve sent", function()
-      vim.ui.select = function(items, opts, on_choice)
-        on_choice(nil)
-      end
-      sent = {}
-
-      assert.has_no.errors(function()
-        dispatch({
-          method = "ui/prompt",
-          params = {
-            run = "run-prompt-5",
-            findingId = 46,
-            question = "Pick",
-            options = { { label = "X", description = "X" } },
-          },
-        })
-      end)
-
-      assert.are.equals(0, #sent)
-    end)
-
-    it("user cancels input after Other does not send resolve", function()
-      vim.ui.select = function(items, opts, on_choice)
-        on_choice("Other - Free Response")
-      end
-      vim.ui.input = function(opts, on_confirm)
-        on_confirm(nil)
-      end
-      sent = {}
-
-      dispatch({
-        method = "ui/prompt",
-        params = {
-          run = "run-prompt-6",
-          findingId = 47,
-          question = "Pick",
-          options = { { label = "A", description = "A" } },
-        },
-      })
-
-      assert.are.equals(0, #sent)
-    end)
-  end)
-
-  -- ── editor/diff ─────────────────────────────────────────────────────
-
-  describe("editor/diff", function()
-    it("null patch is auto-rejected via diff.push", function()
-      dispatch({
-        method = "editor/diff",
-        params = {
-          findingId = 100,
-          type = "edit",
-          file = "test.lua",
-          patch = vim.NIL,
-          run = "run-diff-1",
-        },
-      })
-
-      local msg = last_sent()
-      assert.are.equals("run/resolve", msg.method)
-      assert.are.equals("rejected", msg.params.resolution.action)
-      assert.are.equals(100, msg.params.resolution.id)
-    end)
-
-    it("null patch with warning text is rejected with warning as reason", function()
-      dispatch({
-        method = "editor/diff",
-        params = {
-          findingId = 101,
-          type = "edit",
-          file = "test.lua",
-          patch = vim.NIL,
-          warning = "Could not find SEARCH block",
-          run = "run-diff-2",
-        },
-      })
-
-      local msg = last_sent()
-      assert.are.equals("run/resolve", msg.method)
-      assert.are.equals("rejected", msg.params.resolution.action)
-    end)
-
-    it("null patch does not increase pending count", function()
-      local before = diff.pending_count()
-      dispatch({
-        method = "editor/diff",
-        params = {
-          findingId = 102,
-          type = "edit",
-          file = "test.lua",
-          patch = vim.NIL,
-          run = "run-diff-3",
-        },
-      })
-      assert.are.equals(before, diff.pending_count())
-    end)
-  end)
-
-  -- ── run/env + run/run ───────────────────────────────────────────────
-
-  describe("run/env and run/run", function()
-    it("with yolo OFF triggers vim.ui.input", function()
-      local input_called = false
-      vim.ui.input = function(opts, on_confirm)
-        input_called = true
-        on_confirm("y")
-      end
-
-      diff.set_yolo(false)
-      dispatch({
-        method = "run/env",
-        params = { command = "echo hello", findingId = 200, run = "run-env-1" },
-      })
-
-      assert.is_true(input_called)
-    end)
-
-    it("user allows executes system and resolves accepted with output", function()
-      vim.fn.system = function(cmd)
-        return "output text\n"
-      end
-      vim.ui.input = function(opts, on_confirm)
-        on_confirm("")
-      end
-
-      diff.set_yolo(false)
-      dispatch({
-        method = "run/env",
-        params = { command = "ls", findingId = 201, run = "run-env-2" },
-      })
-
-      local msg = last_sent()
-      assert.are.equals("run/resolve", msg.method)
-      assert.are.equals("accepted", msg.params.resolution.action)
-      assert.are.equals("output text\n", msg.params.resolution.output)
-      assert.are.equals("command", msg.params.resolution.category)
-    end)
-
-    it("user denies resolves rejected", function()
-      vim.ui.input = function(opts, on_confirm)
-        on_confirm(nil)
-      end
-
-      diff.set_yolo(false)
-      dispatch({
-        method = "run/run",
-        params = { command = "rm -rf /", findingId = 202, run = "run-run-1" },
-      })
-
-      local msg = last_sent()
-      assert.are.equals("run/resolve", msg.method)
-      assert.are.equals("rejected", msg.params.resolution.action)
-      assert.are.equals("command", msg.params.resolution.category)
-    end)
-
-    it("with yolo ON executes immediately without input", function()
-      local input_called = false
-      vim.ui.input = function(opts, on_confirm)
-        input_called = true
-        on_confirm("")
-      end
-      vim.fn.system = function() return "auto\n" end
-
-      diff.set_yolo(true)
-      dispatch({
-        method = "run/env",
-        params = { command = "echo yolo", findingId = 203, run = "run-env-3" },
-      })
-      diff.set_yolo(false)
-
-      assert.is_false(input_called)
-      local msg = last_sent()
-      assert.are.equals("run/resolve", msg.method)
-      assert.are.equals("accepted", msg.params.resolution.action)
-    end)
-
-    it("run/run method dispatches to command handler", function()
-      vim.ui.input = function(opts, on_confirm)
-        on_confirm("")
-      end
-      vim.fn.system = function() return "built ok\n" end
-
-      diff.set_yolo(false)
-      dispatch({
-        method = "run/run",
-        params = { command = "make build", findingId = 204, run = "run-run-2" },
-      })
-
-      local msg = last_sent()
-      assert.are.equals("run/resolve", msg.method)
-      assert.are.equals("accepted", msg.params.resolution.action)
-      assert.are.equals("built ok\n", msg.params.resolution.output)
-    end)
-
-    it("resolve includes isError field", function()
-      vim.ui.input = function(opts, on_confirm)
-        on_confirm("")
-      end
-      vim.fn.system = function() return "output\n" end
-
-      diff.set_yolo(false)
-      dispatch({
-        method = "run/env",
-        params = { command = "echo hi", findingId = 205, run = "run-env-4" },
-      })
-
-      local msg = last_sent()
-      assert.are.equals("run/resolve", msg.method)
-      assert.is_not_nil(msg.params.resolution.isError)
-    end)
-  end)
-
   -- ── Error resilience ────────────────────────────────────────────────
 
   describe("error resilience", function()
-    it("missing assistant key on turn does not crash", function()
+    it("empty run/state params does not crash", function()
       assert.has_no.errors(function()
-        dispatch({
-          method = "run/step/completed",
-          params = {
-            run = "run-resilience-1",
-            turn = {
-              sequence = 1,
-              user = "hello",
-              usage = {},
-            },
-          },
-        })
+        dispatch({ method = "run/state", params = {} })
       end)
     end)
 
-    it("empty params does not crash", function()
-      assert.has_no.errors(function()
-        dispatch({ method = "run/step/completed", params = {} })
-      end)
+    it("empty params does not crash for run/progress", function()
       assert.has_no.errors(function()
         dispatch({ method = "run/progress", params = {} })
       end)
@@ -566,36 +348,11 @@ describe("notification dispatch chain", function()
       end)
     end)
 
-    it("ui/prompt with empty options does not crash", function()
-      local select_called = false
-      vim.ui.select = function(items, opts, on_choice)
-        select_called = true
-        on_choice(nil)
-      end
-
+    it("run/state with vim.NIL telemetry does not crash", function()
       assert.has_no.errors(function()
         dispatch({
-          method = "ui/prompt",
-          params = { run = "run-r-2", findingId = 1, question = "?", options = {} },
-        })
-      end)
-      assert.is_true(select_called)
-    end)
-
-    it("run/step/completed with vim.NIL model does not crash", function()
-      assert.has_no.errors(function()
-        dispatch({
-          method = "run/step/completed",
-          params = {
-            run = "run-r-3",
-            model = vim.NIL,
-            turn = {
-              sequence = 1,
-              assistant = { summary = "ok" },
-              usage = {},
-              model = vim.NIL,
-            },
-          },
+          method = "run/state",
+          params = make_state({ telemetry = vim.NIL }),
         })
       end)
     end)

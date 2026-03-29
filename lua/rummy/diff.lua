@@ -1,13 +1,11 @@
 -- Diff finding resolution engine.
 --
 -- Protocol:
---   1. editor/diff notifications arrive during a turn, one per proposed edit.
---      Payload: { findingId, type, file, patch }
---   2. Client applies the udiff patch to the filesystem, then sends run/resolve:
---      { run, resolution: { category: "diff", id: findingId, action } }
---      action: "accepted" | "rejected" | "modified"
---   3. Run is paused at status "proposed" until all findings are resolved.
---   4. After last resolution, server auto-resumes the run.
+--   1. proposed[] items with tool=edit/create/delete arrive in run/state.
+--      Shape: { key, tool, file, patch, run }
+--   2. Client shows vimdiff, then sends run/resolve:
+--      { run, resolution: { key, action: "accept"|"reject" } }
+--   3. After all proposed items resolved, server auto-resumes the run.
 
 local M = {}
 local client = require("rummy.client")
@@ -52,14 +50,9 @@ local function cleanup()
 end
 
 local function resolve(finding, action)
-  local run_id = finding.run or client.get_current_run()
-  local resolution = {
-    category = "diff",
-    id = finding.findingId,
-    action = action,
-  }
-  log("RESOLVE: findingId=" .. tostring(finding.findingId) .. " action=" .. action)
-  client.send("run/resolve", { run = run_id, resolution = resolution })
+  local run = finding.run or client.get_current_run()
+  log("RESOLVE: key=" .. tostring(finding.key) .. " action=" .. action)
+  client.send("run/resolve", { run = run, resolution = { key = finding.key, action = action } })
 end
 
 local function apply_patch_to_file(finding)
@@ -191,22 +184,19 @@ end
 -- Called by client.lua when editor/diff notification arrives.
 M.push = function(params)
   local finding = {
-    findingId = params.findingId or params.id,
-    type = params.type or "diff",
-    file = params.file or params.path,
-    patch = params.patch,
+    key = params.key,
+    tool = params.tool or "edit",
+    file = params.file or params.target,
+    patch = params.patch or params.value,
     run = params.run,
   }
-  log("PUSH: findingId=" .. tostring(finding.findingId) .. " file=" .. tostring(finding.file))
+  log("PUSH: key=" .. tostring(finding.key) .. " file=" .. tostring(finding.file))
 
-  -- Reject findings with no usable patch (error, warning, or null patch)
-  -- Reject findings with no usable patch (normalized: vim.NIL already → nil)
   if not finding.patch then
-    local reason = params.error or params.warning or "no patch"
-    log("FINDING REJECTED: " .. tostring(reason))
+    log("FINDING REJECTED: no patch")
     local display = require("rummy.client").get_model_display()
     vim.api.nvim_echo({{ display .. ": edit rejected — " .. tostring(finding.file), "WarningMsg" }}, false, {})
-    resolve(finding, "rejected")
+    resolve(finding, "reject")
     return
   end
 
@@ -215,7 +205,7 @@ M.push = function(params)
   if yolo then
     -- Auto-apply and resolve immediately
     local ok = apply_patch_to_file(finding)
-    resolve(finding, ok and "accepted" or "rejected")
+    resolve(finding, ok and "accept" or "reject")
     require("rummy.client").notify("[yolo] " .. (ok and "Applied" or "Failed") .. " " .. tostring(finding.file))
     return
   end
@@ -250,10 +240,10 @@ M.accept = function()
   if diff_buf and vim.api.nvim_buf_is_valid(diff_buf) then
     write_finding(finding, diff_buf)
     log("ACCEPTED (proposal): " .. finding.file)
-    resolve(finding, "accepted")
+    resolve(finding, "accept")
   else
     local ok = apply_patch_to_file(finding)
-    resolve(finding, ok and "accepted" or "rejected")
+    resolve(finding, ok and "accept" or "reject")
   end
 
   cleanup()
@@ -271,10 +261,10 @@ M.accept_edits = function()
   if orig_buf and vim.api.nvim_buf_is_valid(orig_buf) then
     write_finding(finding, orig_buf)
     log("ACCEPTED (edited): " .. finding.file)
-    resolve(finding, "accepted")
+    resolve(finding, "accept")
   else
     local ok = apply_patch_to_file(finding)
-    resolve(finding, ok and "accepted" or "rejected")
+    resolve(finding, ok and "accept" or "reject")
   end
 
   cleanup()
@@ -287,7 +277,7 @@ M.reject = function()
     return
   end
   -- Scratch buffers are throwaway — just close and resolve
-  resolve(pending[current_idx], "rejected")
+  resolve(pending[current_idx], "reject")
   cleanup()
   advance()
 end

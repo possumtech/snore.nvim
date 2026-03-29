@@ -10,32 +10,47 @@ describe("rummy.nvim folding analysis", function()
     end
   end)
 
-  it("analyzes folding after multiple turns", function()
-    -- Turn 0
-    ui.render_turn({
-      id = "run1-0",
-      display_id = "0",
-      run_id = "run1",
-      system = "System Prompt 0",
-      request = "Request 0",
-      content = "Answer 0",
-      is_complete = true
+  it("analyzes folding after multiple states", function()
+    -- State for turn 0
+    ui.render_run_state("run1", {
+      run = "run1",
+      turn = 0,
+      status = "running",
+      summary = "Summary 0",
+      history = {
+        { tool = "read", target = "file0.lua", status = "done", value = "" },
+      },
+      unknowns = {},
+      proposed = {},
+      telemetry = {
+        modelAlias = "xpro",
+        prompt_tokens = 100,
+        completion_tokens = 50,
+      },
     })
 
-    -- Turn 1
-    ui.render_turn({
-      id = "run1-1",
-      display_id = "1",
-      run_id = "run1",
-      system = "System Prompt 1",
-      request = "Request 1",
-      content = "Answer 1",
-      is_complete = true
+    -- State for turn 1 (replaces previous)
+    ui.render_run_state("run1", {
+      run = "run1",
+      turn = 1,
+      status = "completed",
+      summary = "Summary 1",
+      history = {
+        { tool = "read", target = "file0.lua", status = "done", value = "" },
+        { tool = "edit", target = "file1.lua", status = "done", value = "" },
+      },
+      unknowns = {},
+      proposed = {},
+      telemetry = {
+        modelAlias = "xpro",
+        prompt_tokens = 200,
+        completion_tokens = 100,
+      },
     })
 
     local bufnr = vim.fn.bufnr("Rummy History")
     local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
-    
+
     print("\n--- Buffer Content ---")
     for i, line in ipairs(lines) do
       local fold_level = vim.fn.foldlevel(i)
@@ -43,7 +58,5 @@ describe("rummy.nvim folding analysis", function()
       print(string.format("%2d [%d] %s %s", i, fold_level, closed and "C" or "O", line))
     end
     print("--- End Buffer ---\n")
-
-    -- Validation logic will be added here after seeing the output
   end)
 end)

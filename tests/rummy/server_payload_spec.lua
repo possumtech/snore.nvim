@@ -7,103 +7,82 @@ describe("server payload handling", function()
     rummy.setup({ port = 3045 })
   end)
 
-  -- Real payloads from the server, with vim.NIL where JSON had null
-  local function make_turn(overrides)
-    local turn = {
-      sequence = 0,
-      system = "You are an assistant.",
-      user = "required_tools: todo known unknown\nallowed_tools: todo known unknown read drop env summary\n\nHello",
-      context = "<context/>\n",
-      errors = {},
-      warnings = {},
-      infos = {},
-      files = {},
-      assistant = {
-        content = vim.NIL,
-        reasoning_content = vim.NIL,
-        todo = {},
-        next_todo = vim.NIL,
-        known = vim.NIL,
-        unknown = vim.NIL,
-        summary = vim.NIL,
+  local function make_state(overrides)
+    local state = {
+      run = "test_run",
+      turn = 1,
+      status = "running",
+      summary = nil,
+      history = {},
+      unknowns = {},
+      proposed = {},
+      telemetry = {
+        modelAlias = "xpro",
+        model = "test-model",
+        temperature = 0.7,
+        context_size = 32768,
+        prompt_tokens = 100,
+        completion_tokens = 50,
+        total_tokens = 150,
+        cost = 0.001,
       },
-      usage = { prompt_tokens = 100, completion_tokens = 50, total_tokens = 150 },
-      model = { alias = "xpro", actual = "x-ai/grok-4", display = "xpro" },
     }
     if overrides then
-      for k, v in pairs(overrides) do
-        if k == "assistant" then
-          for ak, av in pairs(v) do turn.assistant[ak] = av end
-        else
-          turn[k] = v
-        end
-      end
+      for k, v in pairs(overrides) do state[k] = v end
     end
-    return turn
+    return state
   end
 
-  it("renders a turn where all optional fields are null", function()
+  it("renders a state where all optional fields are null", function()
     assert.has_no.errors(function()
-      ui.render_json_turn("run-null", make_turn())
+      ui.render_run_state("run-null", make_state({
+        summary = vim.NIL,
+        history = vim.NIL,
+        unknowns = vim.NIL,
+        proposed = vim.NIL,
+        telemetry = vim.NIL,
+      }))
     end)
   end)
 
-  it("renders a turn with summary", function()
+  it("renders a state with summary", function()
     assert.has_no.errors(function()
-      ui.render_json_turn("run-summary", make_turn({
-        assistant = { summary = "The answer is 42." },
+      ui.render_run_state("run-summary", make_state({
+        summary = "The answer is 42.",
       }))
     end)
     local text = table.concat(vim.api.nvim_buf_get_lines(vim.fn.bufnr("Rummy History"), 0, -1, false), "\n")
     assert.is_not_nil(text:match("The answer is 42"))
   end)
 
-  it("renders a turn with next_todo containing vim.NIL fields", function()
+  it("renders a state with unknowns list", function()
     assert.has_no.errors(function()
-      ui.render_json_turn("run-todo", make_turn({
-        assistant = {
-          next_todo = { tool = "read", argument = "AGENTS.md", description = vim.NIL, completed = false },
+      ui.render_run_state("run-unknowns", make_state({
+        unknowns = { "What is the config format?", "Where is the entry point?" },
+      }))
+    end)
+    local text = table.concat(vim.api.nvim_buf_get_lines(vim.fn.bufnr("Rummy History"), 0, -1, false), "\n")
+    assert.is_not_nil(text:match("config format"))
+  end)
+
+  it("renders a state with history entries", function()
+    assert.has_no.errors(function()
+      ui.render_run_state("run-history", make_state({
+        history = {
+          { tool = "read", target = "AGENTS.md", status = "done", value = "" },
+          { tool = "edit", target = "main.lua", status = "pending", value = "" },
         },
       }))
     end)
-  end)
-
-  it("renders a turn with known and unknown as strings", function()
-    assert.has_no.errors(function()
-      ui.render_json_turn("run-known", make_turn({
-        assistant = {
-          known = "The file exists.",
-          unknown = "",
-        },
-      }))
-    end)
     local text = table.concat(vim.api.nvim_buf_get_lines(vim.fn.bufnr("Rummy History"), 0, -1, false), "\n")
-    assert.is_not_nil(text:match("The file exists"))
+    assert.is_not_nil(text:match("AGENTS.md"))
   end)
 
-  it("renders feedback in packets", function()
-    assert.has_no.errors(function()
-      ui.render_json_turn("run-fb", make_turn({
-        feedback = { "warn: No summary provided." },
-      }))
-    end)
-    local text = table.concat(vim.api.nvim_buf_get_lines(vim.fn.bufnr("Rummy History"), 0, -1, false), "\n")
-    assert.is_not_nil(text:match("FEEDBACK"))
-    assert.is_not_nil(text:match("No summary provided"))
-  end)
-
-  it("strips tool metadata preamble from user prompt", function()
-    assert.has_no.errors(function()
-      ui.render_json_turn("run-preamble", make_turn())
-    end)
-    local text = table.concat(vim.api.nvim_buf_get_lines(vim.fn.bufnr("Rummy History"), 0, -1, false), "\n")
-    assert.is_nil(text:match("required_tools"))
-    assert.is_nil(text:match("allowed_tools"))
-    assert.is_not_nil(text:match("Hello"))
-  end)
-
-  it("statusline does not crash with all-null turn data", function()
-    ui.render_json_turn("run-statusline", make_turn())
+  it("statusline does not crash with all-null state data", function()
+    ui.render_run_state("run-statusline", make_state({
+      summary = vim.NIL,
+      telemetry = vim.NIL,
+    }))
     assert.has_no.errors(function()
       require("rummy.statusline").text()
     end)
@@ -111,37 +90,38 @@ describe("server payload handling", function()
 
   it("statusline shows run name after render", function()
     client.set_current_run("ccp_1")
-    ui.render_json_turn("ccp_1", make_turn())
+    ui.render_run_state("ccp_1", make_state({ run = "ccp_1" }))
     local sl = require("rummy.statusline").text()
     assert.is_not_nil(sl:match("ccp_1"))
   end)
 
-  it("handles \\r\\n line endings in content", function()
+  it("handles embedded newlines in summary", function()
     assert.has_no.errors(function()
-      ui.render_json_turn("run-crlf", make_turn({
-        assistant = { content = "line1\r\nline2\r\nline3" },
+      ui.render_run_state("run-newlines", make_state({
+        summary = "done\nwith newline\r\nand crlf",
       }))
     end)
   end)
 
-  it("handles embedded newlines in all fields", function()
+  it("handles vim.NIL in telemetry fields", function()
     assert.has_no.errors(function()
-      ui.render_json_turn("run-newlines", make_turn({
-        assistant = {
-          content = "first\nsecond\r\nthird",
-          known = "fact one\nfact two\r\nfact three",
-          unknown = "question\none\r\ntwo",
-          summary = "done\nwith newline",
+      ui.render_run_state("run-tel-nil", make_state({
+        telemetry = {
+          modelAlias = vim.NIL,
+          model = vim.NIL,
+          prompt_tokens = vim.NIL,
+          completion_tokens = vim.NIL,
+          cost = vim.NIL,
         },
-        warnings = {{ content = "line\nbreak", protocol = "warning" }},
       }))
     end)
   end)
 
-  it("handles newlines in system prompt", function()
+  it("handles empty history and unknowns arrays", function()
     assert.has_no.errors(function()
-      ui.render_json_turn("run-sys-nl", make_turn({
-        system = "You are an assistant.\r\n\r\nFollow these rules:\r\n1. Be helpful\r\n2. Be concise",
+      ui.render_run_state("run-empty-arrays", make_state({
+        history = {},
+        unknowns = {},
       }))
     end)
   end)

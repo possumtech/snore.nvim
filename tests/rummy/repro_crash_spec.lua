@@ -1,40 +1,37 @@
 local ui = require("rummy.ui")
 
 describe("rummy.nvim crash prevention", function()
-  it("no longer crashes with userdata when content is null (vim.NIL)", function()
-    local null_val = vim.NIL
-    
-    local turn = {
-      id = "test-run-0",
-      display_id = 0,
-      run_id = "test-run",
-      context = {
-        files = { { path = "test.lua", content = null_val } }
-      },
-      content = "Some content",
-      is_complete = true
-    }
-
-    local status, err = pcall(function()
-      ui.render_turn(turn)
+  it("no longer crashes with vim.NIL in state fields", function()
+    local ok, err = pcall(function()
+      ui.render_run_state("test-run", {
+        run = "test-run",
+        turn = 0,
+        status = "running",
+        summary = vim.NIL,
+        history = {},
+        unknowns = {},
+        proposed = {},
+        telemetry = vim.NIL,
+      })
     end)
 
-    assert.is_true(status, "The UI should NOT crash with vim.NIL content: " .. tostring(err))
+    assert.is_true(ok, "The UI should NOT crash with vim.NIL state fields: " .. tostring(err))
   end)
 
   it("no longer crashes when top-level fields are null", function()
-    local turn = {
-      id = "test-run-1",
-      display_id = 1,
-      run_id = "test-run",
-      content = vim.NIL, 
-      is_complete = true
-    }
-
-    local status, err = pcall(function()
-      ui.render_turn(turn)
+    local ok, err = pcall(function()
+      ui.render_run_state("test-run", {
+        run = "test-run",
+        turn = vim.NIL,
+        status = vim.NIL,
+        summary = vim.NIL,
+        history = vim.NIL,
+        unknowns = vim.NIL,
+        proposed = vim.NIL,
+        telemetry = vim.NIL,
+      })
     end)
 
-    assert.is_true(status, "The UI should NOT crash with vim.NIL top-level content: " .. tostring(err))
+    assert.is_true(ok, "The UI should NOT crash with vim.NIL top-level fields: " .. tostring(err))
   end)
 end)

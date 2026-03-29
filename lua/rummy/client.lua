@@ -226,11 +226,13 @@ local function handle_response(payload)
       redraw_statusline()
     end)
   elseif result.status then
-    log("STATUS: " .. tostring(result.status) .. " proposed=" .. tostring(result.proposed and #result.proposed or 0))
-    if result.status == "proposed" and result.proposed then
+    log("STATUS: " .. tostring(result.status))
+    run_status = result.status
+    if result.run then current_run = result.run end
+    vim.schedule(function() redraw_statusline() end)
+    if result.status == "proposed" then
       vim.schedule(function()
-        local n = #result.proposed
-        vim.notify(string.format("%s: %d finding%s to resolve", M.get_model_display(), n, n == 1 and "" or "s"), vim.log.levels.INFO)
+        vim.notify(string.format("%s: findings to resolve", M.get_model_display()), vim.log.levels.INFO)
       end)
     elseif result.status == "error" then
       local turn_id = result.turn or result.sequence or payload.id
@@ -240,102 +242,131 @@ local function handle_response(payload)
   end
 end
 
-local function handle_run_completed(params, payload)
-  local old_run = current_run
+-- Process a single proposed item from run/state
+local function resolve_proposed(run, item)
+  local tool = item.tool or ""
+  local key = item.key
+  local target = item.target or ""
+
+  if tool == "edit" or tool == "create" or tool == "delete" then
+    -- Queue as diff finding
+    require("rummy.diff").push({
+      key = key,
+      tool = tool,
+      file = target,
+      patch = item.value,
+      run = run,
+    })
+
+  elseif tool == "env" or tool == "run" then
+    -- Command execution with two-step confirmation
+    local kind = tool
+    log(kind:upper() .. ": " .. target)
+
+    local function reject()
+      M.send("run/resolve", { run = run, resolution = { key = key, action = "reject" } })
+    end
+
+    local function execute_and_confirm()
+      local output = vim.fn.system(target)
+      if require("rummy.diff").is_yolo() then
+        M.send("run/resolve", { run = run, resolution = { key = key, action = "accept", output = output } })
+        return
+      end
+      local preview = output:sub(1, 200)
+      if #output > 200 then preview = preview .. "…" end
+      vim.ui.input({
+        prompt = M.get_model_display() .. " [" .. kind .. "] output: " .. preview:gsub("\n", " ") .. " [Enter=send / ESC=withhold]: ",
+      }, function(confirm)
+        if confirm == nil then reject() else
+          M.send("run/resolve", { run = run, resolution = { key = key, action = "accept", output = output } })
+        end
+      end)
+    end
+
+    if require("rummy.diff").is_yolo() then
+      execute_and_confirm()
+    else
+      vim.ui.input({
+        prompt = M.get_model_display() .. " [" .. kind .. "]: " .. target .. " [Enter=allow / ESC=deny]: ",
+      }, function(input)
+        if input == nil then reject() else execute_and_confirm() end
+      end)
+    end
+
+  elseif tool == "prompt_user" then
+    -- Model question — show picker
+    local question = target or "?"
+    local options = {}
+    if type(item.value) == "table" then
+      for _, opt in ipairs(item.value) do
+        if type(opt) == "table" and opt.label then
+          if not opt.label:match("^Other") then table.insert(options, opt.label) end
+        elseif type(opt) == "string" then
+          if not opt:match("^Other") then table.insert(options, opt) end
+        end
+      end
+    end
+    table.insert(options, "Other - Free Response")
+
+    vim.ui.select(options, {
+      prompt = M.get_model_display() .. ": " .. question,
+    }, function(choice)
+      if not choice then return end
+      if choice:match("^Other") then
+        vim.ui.input({ prompt = M.get_model_display() .. ": " }, function(input)
+          if input then
+            M.send("run/resolve", { run = run, resolution = { key = key, action = "accept", answer = input } })
+          end
+        end)
+      else
+        M.send("run/resolve", { run = run, resolution = { key = key, action = "accept", answer = choice } })
+      end
+    end)
+  end
+end
+
+local function handle_run_state(params)
+  -- Update run state
   if params.run then
     if params.run ~= current_run then M.reset_run_stats() end
     current_run = params.run
   end
-  if not params.turn then return end
 
-  local turn = params.turn
-  local model_info = (type(params.model) == "table" and params.model) or (type(turn.model) == "table" and turn.model) or {}
-  local display = model_info.alias or model_info.actual
-  if display and display ~= "" then
-    model_display = tostring(display)
+  run_turn = params.turn or run_turn
+  run_status = params.status or run_status
+
+  -- Read summary
+  if params.summary and params.summary ~= "" then
+    run_status_text = params.summary
   end
 
-  local assistant = turn.assistant or {}
-  -- Server sends cumulative usage in turn.usage
-  local cumulative = turn.usage or {}
-  if cumulative.prompt_tokens then run_tokens_in = cumulative.prompt_tokens end
-  if cumulative.completion_tokens then run_tokens_out = cumulative.completion_tokens end
-  if cumulative.cost then run_cost = cumulative.cost end
-
-  run_turn = turn.sequence or run_turn
-  run_status = "completed"
-  local summary = assistant.summary
-  if summary and summary ~= "" then
-    run_status_text = summary
-  else
-    -- Fall back through: next_todo → known (where the model often puts its answer)
-    local next_todo = assistant.next_todo
-    if next_todo and type(next_todo) == "table" then
-      local desc = next_todo.description or next_todo.text
-      if not desc then
-        local tool = next_todo.tool
-        local arg = next_todo.argument
-        if tool and arg then desc = tool .. ": " .. arg
-        elseif arg then desc = arg
-        elseif tool then desc = tool
-        end
-      end
-      run_status_text = desc
-    elseif assistant.known then
-      local known = assistant.known
-      if type(known) == "table" then
-        known = table.concat(known, ", ")
-      end
-      if known and known ~= "" then
-        run_status_text = tostring(known)
-      end
-    end
+  -- Read telemetry
+  local tel = params.telemetry or {}
+  if tel.prompt_tokens then run_tokens_in = tel.prompt_tokens end
+  if tel.completion_tokens then run_tokens_out = tel.completion_tokens end
+  if tel.cost then run_cost = tel.cost end
+  if tel.modelAlias and tel.modelAlias ~= "" then
+    model_display = tel.modelAlias
   end
 
+  -- Render modal
+  require("rummy.ui").render_run_state(params.run, params)
   local hud = require("rummy.hud")
-  local display_text = summary or run_status_text
-  if display_text then
-    hud.show((summary and "󰄬 " or "󰔟 ") .. display_text)
-  end
   hud.clear_all_virtual_text()
-  require("rummy.ui").render_json_turn(params.run, params.turn)
   redraw_statusline()
 
-  -- Echo LAST so it persists on cmdline after all UI operations
-  if display_text then
-    safe_echo(M.get_model_display() .. ": " .. display_text)
-  end
-end
-
-local function handle_ui_prompt(params)
-  local raw_options = params.options or {}
-  local labels = {}
-  for _, opt in ipairs(raw_options) do
-    if not opt.label:match("^Other") then
-      table.insert(labels, opt.label)
-    end
-  end
-  table.insert(labels, "Other - Free Response")
-
-  local function send_answer(answer)
-    M.send("run/resolve", {
-      run = params.run or current_run,
-      resolution = { category = "notification", id = params.findingId, action = "responded", answer = answer },
-    })
+  -- HUD + cmdline for summary
+  if run_status_text then
+    hud.show("󰄬 " .. run_status_text)
+    safe_echo(M.get_model_display() .. ": " .. run_status_text)
   end
 
-  vim.ui.select(labels, {
-    prompt = M.get_model_display() .. ": " .. (params.question or "?"),
-  }, function(choice)
-    if not choice then return end
-    if choice:match("^Other") then
-      vim.ui.input({ prompt = M.get_model_display() .. ": " }, function(input)
-        if input then send_answer(input) end
-      end)
-    else
-      send_answer(choice)
-    end
-  end)
+  -- Process proposed items
+  local proposed = params.proposed or {}
+  for _, item in ipairs(proposed) do
+    resolve_proposed(params.run, item)
+  end
 end
 
 local function handle_run_progress(params)
@@ -380,61 +411,6 @@ local function handle_run_progress(params)
   end)
 end
 
-local function handle_command(method, params)
-  local kind = method == "run/env" and "env" or "run"
-  log(kind:upper() .. ": " .. tostring(params.command))
-
-  local function reject()
-    M.send("run/resolve", {
-      run = params.run or current_run,
-      resolution = { category = "command", id = params.findingId, action = "rejected" },
-    })
-  end
-
-  local function execute_and_confirm()
-    local output = vim.fn.system(params.command)
-    local is_error = vim.v.shell_error ~= 0
-
-    if require("rummy.diff").is_yolo() then
-      M.send("run/resolve", {
-        run = params.run or current_run,
-        resolution = { category = "command", id = params.findingId, action = "accepted", output = output, isError = is_error },
-      })
-      return
-    end
-
-    -- Show output and ask whether to send it back
-    local preview = output:sub(1, 200)
-    if #output > 200 then preview = preview .. "…" end
-    vim.ui.input({
-      prompt = M.get_model_display() .. " [" .. kind .. "] output (" .. #output .. " bytes): " .. preview:gsub("\n", " ") .. " [Enter=send / ESC=withhold]: ",
-    }, function(confirm)
-      if confirm == nil then
-        reject()
-      else
-        M.send("run/resolve", {
-          run = params.run or current_run,
-          resolution = { category = "command", id = params.findingId, action = "accepted", output = output, isError = is_error },
-        })
-      end
-    end)
-  end
-
-  if require("rummy.diff").is_yolo() then
-    execute_and_confirm()
-  else
-    vim.ui.input({
-      prompt = M.get_model_display() .. " [" .. kind .. "]: " .. tostring(params.command) .. " [Enter=allow / ESC=deny]: ",
-    }, function(input)
-      if input == nil then
-        reject()
-      else
-        execute_and_confirm()
-      end
-    end)
-  end
-end
-
 local function handle_error(payload)
   log("ERROR: " .. tostring(payload.error.message))
   vim.schedule(function()
@@ -458,13 +434,10 @@ local function handle_notification(payload)
   local params = payload.params or {}
   log("DISPATCH notification: method=" .. method)
 
-  if method == "run/step/completed" then handle_run_completed(params, payload)
-  elseif method == "ui/prompt" then handle_ui_prompt(params)
+  if method == "run/state" then handle_run_state(params)
   elseif method == "run/progress" then handle_run_progress(params)
   elseif method == "ui/render" then require("rummy.ui").render(params.text, params.append)
   elseif method == "ui/notify" then vim.notify(M.get_model_display() .. ": " .. tostring(params.text), params.level)
-  elseif method == "editor/diff" then log("DIFF: " .. vim.json.encode(params)); require("rummy.diff").push(params)
-  elseif method == "run/env" or method == "run/run" then handle_command(method, params)
   end
 end
 
