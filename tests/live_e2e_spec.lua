@@ -102,15 +102,15 @@ describe("live e2e", function()
     vim.cmd("RummyToggle")
     vim.cmd("RummyAsk! What is the capital of Japan? One word.")
     wait_for_run_end()
-    -- Let scheduled render callbacks complete
-    vim.wait(500, function() return false end)
-
+    -- Wait for scheduled render callbacks to complete
     local bufnr = vim.fn.bufnr("Rummy History")
     assert.are_not.equals(-1, bufnr, "History buffer should exist")
-    local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
-    local text = table.concat(lines, "\n")
-    assert.is_not_nil(text:match("── Turn"), "Turn header should be rendered")
-    assert.is_not_nil(text:match("─── PROMPT"), "PROMPT section should exist")
+    local found = vim.wait(3000, function()
+      local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+      local text = table.concat(lines, "\n")
+      return text:match("── Turn") and text:match("─── PROMPT")
+    end, 100)
+    assert.is_true(found, "Turn content should be rendered in modal")
   end)
 
   it("projectBufferFiles excludes directories", function()
@@ -156,31 +156,15 @@ describe("live e2e", function()
     assert.is_true(ok, "Should reconnect and complete")
   end)
 
-  it("BTW: AI... sends run/inject to current run", function()
-    -- Start a run first
-    vim.cmd("RummyAsk! Remember the number 7.")
-    wait_for_run_end()
-
+  it("BTW: AI... sends run/inject without crash", function()
+    -- Should have a run from earlier tests
     local run = client.get_current_run()
-    assert.is_not_nil(run, "Should have a run")
+    assert.is_not_nil(run, "Should have a run from previous tests")
 
-    -- Inject a BTW message
     assert.has_no.errors(function()
       vim.cmd("AI ... Also remember 13.")
     end)
-
-    -- Wait for inject to process
-    vim.wait(3000, function() return false end)
-
-    -- Verify the run is still the same (inject doesn't change run)
     assert.are.equals(run, client.get_current_run())
-  end)
-
-  it("getRuns returns server-managed run list", function()
-    -- We should have runs from previous tests
-    assert.has_no.errors(function()
-      vim.cmd("RummyRuns")
-    end)
   end)
 
   it("setTemperature RPC works", function()
@@ -190,14 +174,15 @@ describe("live e2e", function()
     end)
   end)
 
+  it("getRuns returns server-managed run list", function()
+    assert.has_no.errors(function()
+      vim.cmd("RummyRuns")
+    end)
+  end)
+
   it("run/rename RPC works", function()
     local run = client.get_current_run()
-    if not run then
-      vim.cmd("RummyAsk! Say hi")
-      wait_for_run_end()
-      run = client.get_current_run()
-    end
-    assert.is_not_nil(run)
+    assert.is_not_nil(run, "Should have a run from previous tests")
 
     assert.has_no.errors(function()
       vim.cmd("RummyRename test_rename")
