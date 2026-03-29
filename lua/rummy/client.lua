@@ -147,8 +147,7 @@ local function redraw_statusline()
 end
 
 local function safe_echo(text, hl)
-  local max = vim.o.columns * vim.o.cmdheight - 1
-  if #text > max then text = text:sub(1, max - 1) .. "…" end
+  if #text > 70 then text = text:sub(1, 69) .. "…" end
   pcall(vim.api.nvim_echo, {{ text, hl or "None" }}, false, {})
 end
 

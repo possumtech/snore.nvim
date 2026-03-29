@@ -37,7 +37,8 @@ M.setup = function()
   map_if_empty("n", "<leader>aD", ":RummyDrop<CR>", "Rummy: Drop from Context")
 
   -- Diff Management
-  map_if_empty("n", "<leader>ay", ":RummyAccept<CR>", "Rummy: Accept Change")
+  map_if_empty("n", "<leader>ay", ":RummyAccept<CR>", "Rummy: Accept Proposal")
+  map_if_empty("n", "<leader>ae", ":RummyAcceptEdits<CR>", "Rummy: Accept My Edits")
   map_if_empty("n", "<leader>an", ":RummyReject<CR>", "Rummy: Reject Change")
   map_if_empty("n", "<leader>a]", ":RummyNext<CR>", "Rummy: Next Diff")
   map_if_empty("n", "<leader>a[", ":RummyPrev<CR>", "Rummy: Prev Diff")

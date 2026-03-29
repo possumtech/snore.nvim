@@ -307,6 +307,10 @@ M.setup = function()
     require("rummy.diff").accept()
   end, {})
 
+  vim.api.nvim_create_user_command("RummyAcceptEdits", function()
+    require("rummy.diff").accept_edits()
+  end, {})
+
   vim.api.nvim_create_user_command("RummyReject", function()
     require("rummy.diff").reject()
   end, {})

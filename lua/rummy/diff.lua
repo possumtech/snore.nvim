@@ -139,10 +139,12 @@ local function show_current()
   vim.cmd("tabnew")
   diff_tab = vim.api.nvim_get_current_tabpage()
 
-  -- Left: fresh scratch buffer with disk content (editable — user does do/dp here)
-  -- Not the user's actual buffer, so their unsaved work is untouched.
+  -- Left: editable scratch buffer. For existing files: disk content. For new files: proposed content.
+  -- New files get pre-populated so the user starts with the proposal and can edit before \ae.
+  local left_lines = original_lines
+  if #left_lines == 0 then left_lines = proposed_lines end
   orig_buf = vim.api.nvim_create_buf(false, true)
-  vim.api.nvim_buf_set_lines(orig_buf, 0, -1, false, original_lines)
+  vim.api.nvim_buf_set_lines(orig_buf, 0, -1, false, left_lines)
   vim.api.nvim_buf_set_name(orig_buf, "rummy://original/" .. vim.fn.fnamemodify(file_path, ":t"))
   vim.api.nvim_set_option_value("buftype", "nofile", { buf = orig_buf })
   vim.api.nvim_set_option_value("filetype", ft, { buf = orig_buf })
@@ -167,7 +169,7 @@ local function show_current()
 
   -- Winbar shows persistent diff info instead of a disappearing notification
   local winbar = string.format(
-    " Diff %d/%d — %s  │  do=obtain  dp=put  ]c/[c=nav  <leader>ay=accept  <leader>an=reject",
+    " Diff %d/%d — %s  │  do/dp  ]c/[c  \\ay=accept  \\ae=edited  \\an=reject",
     current_idx, #pending, file_path
   )
   vim.api.nvim_set_option_value("winbar", winbar, { win = orig_win })
@@ -226,6 +228,18 @@ M.push = function(params)
   end
 end
 
+local function write_finding(finding, source_buf)
+  local abs_path = vim.fn.fnamemodify(finding.file, ":p")
+  vim.fn.mkdir(vim.fn.fnamemodify(abs_path, ":h"), "p")
+  local lines = vim.api.nvim_buf_get_lines(source_buf, 0, -1, false)
+  vim.fn.writefile(lines, abs_path)
+  local user_buf = vim.fn.bufnr(abs_path)
+  if user_buf ~= -1 then
+    vim.api.nvim_buf_call(user_buf, function() vim.cmd("edit!") end)
+  end
+end
+
+-- \ay — accept the proposal exactly as the model proposed it
 M.accept = function()
   if current_idx < 1 or current_idx > #pending then
     require("rummy.client").notify("No pending finding", vim.log.levels.WARN)
@@ -233,22 +247,32 @@ M.accept = function()
   end
   local finding = pending[current_idx]
 
-  if orig_buf and vim.api.nvim_buf_is_valid(orig_buf) then
-    -- Write the scratch buffer's content to disk — preserves do/dp edits
-    local abs_path = vim.fn.fnamemodify(finding.file, ":p")
-    local dir = vim.fn.fnamemodify(abs_path, ":h")
-    vim.fn.mkdir(dir, "p")
-    local lines = vim.api.nvim_buf_get_lines(orig_buf, 0, -1, false)
-    vim.fn.writefile(lines, abs_path)
-    -- Reload the user's actual buffer if they had one open
-    local user_buf = vim.fn.bufnr(abs_path)
-    if user_buf ~= -1 then
-      vim.api.nvim_buf_call(user_buf, function() vim.cmd("edit!") end)
-    end
-    log("ACCEPTED (buffer write): " .. finding.file)
+  if diff_buf and vim.api.nvim_buf_is_valid(diff_buf) then
+    write_finding(finding, diff_buf)
+    log("ACCEPTED (proposal): " .. finding.file)
     resolve(finding, "accepted")
   else
-    -- Fallback: apply patch directly (no diff tab open, e.g. yolo or programmatic)
+    local ok = apply_patch_to_file(finding)
+    resolve(finding, ok and "accepted" or "rejected")
+  end
+
+  cleanup()
+  advance()
+end
+
+-- \ae — accept my edits (the left buffer, after do/dp modifications)
+M.accept_edits = function()
+  if current_idx < 1 or current_idx > #pending then
+    require("rummy.client").notify("No pending finding", vim.log.levels.WARN)
+    return
+  end
+  local finding = pending[current_idx]
+
+  if orig_buf and vim.api.nvim_buf_is_valid(orig_buf) then
+    write_finding(finding, orig_buf)
+    log("ACCEPTED (edited): " .. finding.file)
+    resolve(finding, "accepted")
+  else
     local ok = apply_patch_to_file(finding)
     resolve(finding, ok and "accepted" or "rejected")
   end
