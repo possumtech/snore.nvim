@@ -147,7 +147,7 @@ local function redraw_statusline()
 end
 
 local function safe_echo(text, hl)
-  local max = vim.o.columns - 1
+  local max = vim.o.columns - 10
   if #text > max then text = text:sub(1, max - 1) .. "…" end
   pcall(vim.api.nvim_echo, {{ text, hl or "None" }}, false, {})
 end
@@ -350,7 +350,11 @@ local function handle_run_progress(params)
   run_status = status
   if seq then run_turn = seq end
 
-  -- Show what the model is doing, not server plumbing
+  -- Clear stale status text when a new turn starts thinking
+  if status == "thinking" then
+    run_status_text = nil
+  end
+
   local msg = M.get_model_display()
   if seq then msg = msg .. " [" .. tostring(seq) .. "]" end
   if status == "retrying" then
