@@ -32,7 +32,7 @@ end
 
 local function cleanup()
   -- Close the diff tab — this closes both windows in it
-  if diff_tab then
+  if diff_tab and vim.api.nvim_tabpage_is_valid(diff_tab) then
     pcall(vim.cmd, "tabclose " .. vim.api.nvim_tabpage_get_number(diff_tab))
   end
   -- Delete scratch buffers
@@ -85,7 +85,10 @@ local function apply_patch_to_file(finding)
   local dir = vim.fn.fnamemodify(abs_path, ":h")
   vim.fn.mkdir(dir, "p")
 
-  vim.fn.writefile(new_lines, abs_path)
+  local write_ok = vim.fn.writefile(new_lines, abs_path)
+  if write_ok ~= 0 then
+    error("Failed to write " .. abs_path)
+  end
 
   -- Reload buffer if open
   local bufnr = vim.fn.bufnr(abs_path)

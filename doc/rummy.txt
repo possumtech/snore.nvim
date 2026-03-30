@@ -1,0 +1,367 @@
+*rummy.txt*    Neovim client for the Rummy AI agent service
+
+Author: possumtech
+License: MIT
+Homepage: https://github.com/possumtech/rummy.nvim
+
+==============================================================================
+CONTENTS                                                      *rummy-contents*
+
+  1. Introduction ............................ |rummy-introduction|
+  2. Features ................................ |rummy-features|
+  3. Requirements ............................ |rummy-requirements|
+  4. Installation ............................ |rummy-installation|
+  5. Quick Start ............................. |rummy-quickstart|
+  6. Usage ................................... |rummy-usage|
+  7. Keybindings ............................. |rummy-keybindings|
+  8. Commands ................................ |rummy-commands|
+  9. Configuration ........................... |rummy-configuration|
+  10. Statusline ............................. |rummy-statusline|
+  11. Highlight Groups ....................... |rummy-highlights|
+  12. Architecture ........................... |rummy-architecture|
+  13. Health Check ........................... |rummy-health|
+
+==============================================================================
+1. INTRODUCTION                                           *rummy-introduction*
+
+rummy.nvim is a Neovim client for Rummy, an AI agent service that turns your
+editor into a multi-model code synthesis environment. All inference,
+orchestration, and state management lives server-side — the plugin is a thin,
+vim-native interface over JSON-RPC 2.0.
+
+Server repository: https://github.com/possumtech/rummy
+
+==============================================================================
+2. FEATURES                                                  *rummy-features*
+
+- Three interaction modes: Ask (?), Act (:), Run (!) with visual selection
+- Native vimdiff resolution with accept/reject/accept-edits workflow
+- Multi-run sessions with fork, rename, and run switching
+- Yolo mode for auto-accepting all proposed changes
+- Real-time statusline with model, tokens, cost, file visibility
+- Personas and skills loaded from markdown files
+- File visibility controls (active, read-only, ignored) with sign column
+- Foldable history modal with box-drawing fold markers
+- Server-owned state: temperature, context window, usage, run naming
+
+==============================================================================
+3. REQUIREMENTS                                           *rummy-requirements*
+
+- Neovim >= 0.10
+- plenary.nvim (https://github.com/nvim-lua/plenary.nvim)
+- A running Rummy server (default localhost:3044)
+- Nerd Font (optional, for statusline icons)
+
+==============================================================================
+4. INSTALLATION                                           *rummy-installation*
+
+Using lazy.nvim: >lua
+
+  {
+    "possumtech/rummy.nvim",
+    dependencies = { "nvim-lua/plenary.nvim" },
+    config = function()
+      require("rummy").setup()
+      require("rummy").apply_default_keymaps()
+    end,
+  }
+<
+
+==============================================================================
+5. QUICK START                                             *rummy-quickstart*
+
+1. Start the Rummy server on port 3044
+2. Open Neovim >
+
+  :AI? What does this function do?       " Ask a question
+  :AI: Fix the null check in parse()     " Request an edit
+  :AI! make test                         " Run and analyze output
+  <leader>aa                             " Toggle history modal
+<
+
+==============================================================================
+6. USAGE                                                      *rummy-usage*
+
+THE :AI METACOMMAND                                        *rummy-ai-command*
+
+Every interaction flows through `:AI`. The first character determines the mode:
+
+  `?`   Ask — inquiry, no code changes
+  `:`   Act — surgical edits via unified diff
+  `!`   Run — execute shell command, send output to model
+  `...` BTW — inject a message into the active run
+
+Repeat the prefix to modify behavior:
+
+  Double   `:AI??`    New session (reset context)
+  Triple   `:AI???`   No context (bare prompt)
+  Quadruple `:AI????`  Fork (branch from current run)
+
+Slash subcommands route to plugin commands: `:AI/stop`, `:AI/clear`, etc.
+
+DIFF RESOLUTION                                         *rummy-diff-resolution*
+
+When the model proposes edits, a dedicated tab opens with the original on the
+left and proposed changes on the right. Standard vimdiff workflow applies:
+
+  `do` / `dp`           Obtain / put individual hunks
+  `]c` / `[c`           Jump between changes
+  `<leader>ay`          Accept the proposal
+  `<leader>ae`          Accept your edits (left buffer after manual changes)
+  `<leader>an`          Reject the change
+  `<leader>a]` / `a[`   Navigate between queued diffs
+
+YOLO MODE                                                   *rummy-yolo-mode*
+
+Toggle with `<leader>aY`. All proposed diffs and commands are auto-accepted
+without prompting. The statusline shows 󰈻 as a warning.
+
+VISUAL SELECTION                                       *rummy-visual-selection*
+
+All interaction modes work with visual selections. Select text, then use the
+same keybindings — the selection is captured and sent alongside the prompt.
+
+==============================================================================
+7. KEYBINDINGS                                             *rummy-keybindings*
+
+All keymaps live under `<leader>a`. They are polite — only applied when you
+call `require("rummy").apply_default_keymaps()`, and never overwrite existing
+mappings. All bindings have descriptive labels for which-key.nvim.
+
+  `aa`     Toggle modal            `af`     Fork run
+  `a?`     Ask                     `aN`     New session
+  `a:`     Act                     `ad`     No context
+  `a!`     Run                     `ab`     BTW inject
+  `ax`     Stop                    `aX`     Clear session
+  `am`     Select model            `ap`     Select persona
+  `ar`     Switch run              `aR`     Rename run
+  `as`     Toggle skills           `aY`     Toggle yolo
+  `ay`     Accept diff             `an`     Reject diff
+  `ae`     Accept edits            `a]` `a[` Next/prev diff
+  `aA`     Set active              `aO`     Set read-only
+  `aI`     Set ignored             `aD`     Drop from context
+  `aF`     List files              `aS`     File status
+  `at`     Set/run test            `aT`     Auto-send test
+  `a↑` `a↓` Temperature            `a→` `a←` Context window
+
+Visual mode: `a?`, `a:`, `a!` capture the selection.
+
+==============================================================================
+8. COMMANDS                                                 *rummy-commands*
+
+INTERACTION ~
+                                                              *:RummyToggle*
+`:RummyToggle`          Toggle the history modal (alias: `:AI`)
+                                                                 *:RummyAsk*
+`:RummyAsk`             Ask mode — inquiry (alias: `:AI?`)
+                        Supports range, `!` for no context
+                                                                 *:RummyAct*
+`:RummyAct`             Act mode — surgical edits (alias: `:AI:`)
+                        Supports range, `!` for no context
+                                                                 *:RummyRun*
+`:RummyRun`             Run mode — execute and analyze (alias: `:AI!`)
+                                                              *:RummyAskNew*
+`:RummyAskNew`          Ask with new session (alias: `:AI??`)
+                                                              *:RummyActNew*
+`:RummyActNew`          Act with new session (alias: `:AI::`)
+                                                             *:RummyAskDumb*
+`:RummyAskDumb`         Ask with no project context (alias: `:AI???`)
+                                                             *:RummyActDumb*
+`:RummyActDumb`         Act with no project context (alias: `:AI:::`)
+                                                             *:RummyAskFork*
+`:RummyAskFork`         Ask, forking current run (alias: `:AI????`)
+                                                             *:RummyActFork*
+`:RummyActFork`         Act, forking current run
+                                                                *:RummyFork*
+`:RummyFork`            Fork current run (alias: `:AI::::`)
+
+SESSION & RUNS ~
+                                                               *:RummyClear*
+`:RummyClear`           Clear current session (alias: `:AI/clear`)
+                                                                *:RummyStop*
+`:RummyStop`            Stop generation, abort pending diffs (alias: `:AI/stop`)
+                                                               *:RummyModel*
+`:RummyModel`           Select model via picker or direct argument
+                                                             *:RummyPersona*
+`:RummyPersona`         Pick persona from markdown files
+                                                                *:RummyRuns*
+`:RummyRuns`            List and switch between server runs
+                                                              *:RummyRename*
+`:RummyRename`          Rename current run ([a-z_], max 20 chars)
+                                                               *:RummySkill*
+`:RummySkill`           Toggle skills (+name, -name, or picker)
+
+CONTEXT & FILES ~
+                                                              *:RummyActive*
+`:RummyActive`          Set file/glob to active (editable)
+                                                            *:RummyReadOnly*
+`:RummyReadOnly`        Set file/glob to read-only
+                                                              *:RummyIgnore*
+`:RummyIgnore`          Exclude file/glob from context
+                                                                *:RummyDrop*
+`:RummyDrop`            Remove file override, revert to default
+                                                               *:RummyFiles*
+`:RummyFiles`           Request project file tree from server
+                                                              *:RummyStatus*
+`:RummyStatus`          Query visibility status of a file
+
+DIFF & TEST ~
+                                                              *:RummyAccept*
+`:RummyAccept`          Accept pending diff
+                                                         *:RummyAcceptEdits*
+`:RummyAcceptEdits`     Accept manual edits from the diff buffer
+                                                              *:RummyReject*
+`:RummyReject`          Reject pending diff
+                                                                *:RummyNext*
+`:RummyNext`            Navigate to next queued diff
+                                                                *:RummyPrev*
+`:RummyPrev`            Navigate to previous queued diff
+                                                                *:RummyYolo*
+`:RummyYolo`            Toggle auto-accept mode
+                                                                *:RummyTest*
+`:RummyTest`            With args: set test command. Without: run saved command.
+                                                            *:RummyTestAuto*
+`:RummyTestAuto`        Run saved test and auto-send results
+
+META ~
+                                                                *:RummyInit*
+`:RummyInit`            Initialize project connection
+                                                                *:RummyPing*
+`:RummyPing`            Ping the server
+                                                            *:RummyDiscover*
+`:RummyDiscover`        Request server capabilities
+                                                              *:RummyTempUp*
+`:RummyTempUp`          Increase temperature (server-owned)
+                                                            *:RummyTempDown*
+`:RummyTempDown`        Decrease temperature (server-owned)
+                                                           *:RummyContextUp*
+`:RummyContextUp`       Increase context window (server-owned)
+                                                         *:RummyContextDown*
+`:RummyContextDown`     Decrease context window (server-owned)
+
+==============================================================================
+9. CONFIGURATION                                       *rummy-configuration*
+
+                                                              *rummy.setup()*
+>lua
+  require("rummy").setup({
+    host = "127.0.0.1",                              -- Server host
+    port = 3044,                                      -- Server port
+    log_path = "/tmp/rummy_client.log",               -- Client log
+    background_log_path = "/tmp/rummy_background.log", -- Background process log
+    persona_dir = "~/.rummy/personas",                -- Persona markdown directory
+    skill_dir = "~/.rummy/skills",                    -- Skill markdown directory
+    persona = nil,                                    -- Auto-load persona by name
+    skills = {},                                      -- Auto-load skills by name
+  })
+<
+
+All options are optional. The defaults shown above are the actual defaults.
+
+                                                *rummy.apply_default_keymaps()*
+>lua
+  require("rummy").apply_default_keymaps()
+<
+
+Applies the default keybindings under `<leader>a`. Only sets mappings that
+don't already exist — never overwrites your custom bindings.
+
+==============================================================================
+10. STATUSLINE                                             *rummy-statusline*
+
+The plugin exposes a statusline provider showing the current model, turn
+status, token usage, cost, and mode indicators. The statusline is empty
+until the first interaction.
+
+LUALINE ~
+>lua
+  require("lualine").setup({
+    sections = {
+      lualine_x = { require("rummy").statusline },
+    },
+  })
+<
+
+NATIVE STATUSLINE ~
+>lua
+  vim.o.statusline = "%f %m %= %{%v:lua.require('rummy.statusline').native()%} "
+<
+
+Segments: Identity (`Coder:Sonnet`), Turn (`[3] 󰔟`), Tokens (`↓12.5k ↑1.2k`),
+Cost (`$0.03`), Yolo (`󰈻`).
+
+==============================================================================
+11. HIGHLIGHT GROUPS                                       *rummy-highlights*
+
+All highlight groups use `default = true`, so your colorscheme takes
+precedence.
+
+Statusline:
+  `RummyStatus_Active`    Active file visibility
+  `RummyStatus_ReadOnly`  Read-only file visibility
+  `RummyStatus_Mappable`  Mappable file visibility
+  `RummyStatus_Ignored`   Ignored file visibility
+  `RummyStatus_Default`   Default/unknown visibility
+  `RummyStatus_Yolo`      Yolo mode indicator
+
+Signs:
+  `RummySignActive`       Active sign column marker
+  `RummySignReadOnly`     Read-only sign column marker
+  `RummySignIgnored`      Ignored sign column marker
+  `RummySignMappable`     Mappable sign column marker
+
+HUD:
+  `RummyHudBorder`        HUD popup border
+  `RummyHudText`          HUD popup text
+  `RummyVirtualText`      Turn status virtual text
+
+Modal:
+  `RummyRunHeader`        Run header line
+  `RummyTurnHeader`       Turn header line
+  `RummyBlock_SUMMARY`    Summary section
+  `RummyBlock_CONTEXT`    Context/packets section
+  `RummyBlock_REQUEST`    Request section
+  `RummyBlock_KNOWN`      Known section
+
+==============================================================================
+12. ARCHITECTURE                                         *rummy-architecture*
+
+rummy.nvim is a thin client. All inference, tool orchestration, and session
+state live in the Rummy server. The plugin communicates over JSON-RPC 2.0
+via a headless background Neovim process that maintains a WebSocket
+connection to the server.
+
+  Neovim (UI)  <-stdin/stdout->  Background nvim  <-WebSocket->  Rummy server
+
+The server sends a single `run/state` notification per turn containing the
+full state snapshot: summary, history, proposed changes, and telemetry. The
+client renders it, queues proposed items for resolution, and sends
+`run/resolve` RPCs back.
+
+Module map:
+  `init.lua`              Entry point, setup()
+  `config.lua`            Configuration defaults
+  `client.lua`            JSON-RPC client, notification dispatch
+  `background_client.lua` Headless WebSocket bridge
+  `commands.lua`          All user commands
+  `keymaps.lua`           Default keybindings
+  `ui.lua`                History modal rendering
+  `diff.lua`              Vimdiff resolution workflow
+  `patch.lua`             Unified diff parser/applicator
+  `hud.lua`               Floating notifications, signs, virtual text
+  `statusline.lua`        Statusline provider
+  `selection.lua`         Visual selection capture
+
+==============================================================================
+13. HEALTH CHECK                                              *rummy-health*
+
+Run `:checkhealth rummy` to verify your setup. The health check verifies:
+
+- Neovim version >= 0.10
+- plenary.nvim is installed
+- Server is reachable at the configured host:port
+- Client initialization state
+- Persona and skill directories
+
+==============================================================================
+vim:tw=78:ts=8:ft=help:norl:
