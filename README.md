@@ -217,7 +217,7 @@ When the model proposes changes:
 
 ## Keybindings
 
-All keymaps are polite -- only applied via `require("rummy").apply_default_keymaps()`. Existing mappings are never overwritten.
+All keymaps are polite -- only applied via `require("rummy").apply_default_keymaps()`. Existing mappings are never overwritten. All bindings have descriptive labels, so [which-key.nvim](https://github.com/folke/which-key.nvim) will surface the full `<leader>a` tree automatically.
 
 ### Interaction
 
