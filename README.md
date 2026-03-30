@@ -123,7 +123,7 @@ When the model proposes changes:
 
 - Run naming is server-managed
 - `<leader>ar` to list and switch between runs (queries server)
-- `<leader>aM` to rename the current run (sends to server)
+- `<leader>aR` to rename the current run (sends to server)
 - `<leader>aX` to clear the current session
 
 ## Commands
@@ -245,7 +245,7 @@ All keymaps are polite -- only applied via `require("rummy").apply_default_keyma
 | Mode | Key | Action |
 |---|---|---|
 | n | `<leader>ar` | Switch run |
-| n | `<leader>aM` | Rename run |
+| n | `<leader>aR` | Rename run |
 | n | `<leader>as` | Toggle skills |
 | n | `<leader>aY` | Toggle yolo mode |
 
@@ -262,7 +262,7 @@ All keymaps are polite -- only applied via `require("rummy").apply_default_keyma
 |---|---|---|
 | n | `<leader>aA` | Set file to active |
 | n | `<leader>aI` | Set file to ignored |
-| n | `<leader>aR` | Set file to read-only |
+| n | `<leader>aO` | Set file to read-only |
 | n | `<leader>aD` | Drop file from context |
 
 ### Diff

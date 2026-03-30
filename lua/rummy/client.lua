@@ -61,11 +61,7 @@ M.get_current_run = function() return current_run end
 M.get_available_models = function() return available_models end
 M.set_selected_model = function(model)
   selected_model = model
-  if model then
-    model_display = tostring(model)
-    current_run = nil
-    M.reset_run_stats()
-  end
+  if model then model_display = tostring(model) end
 end
 M.consume_selected_model = function()
   local m = selected_model

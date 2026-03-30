@@ -125,7 +125,7 @@ All keymaps are polite — only applied via `require("rummy").apply_default_keym
 | **Context** |
 | n | `<leader>aA` | `:RummyActive<CR>` | Set Active |
 | n | `<leader>aI` | `:RummyIgnore<CR>` | Set Ignored |
-| n | `<leader>aR` | `:RummyReadOnly<CR>` | Set ReadOnly |
+| n | `<leader>aO` | `:RummyReadOnly<CR>` | Set ReadOnly |
 | n | `<leader>aD` | `:RummyDrop<CR>` | Drop from Context |
 | **Diff** |
 | n | `<leader>ay` | `:RummyAccept<CR>` | Accept Change |

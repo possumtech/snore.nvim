@@ -58,6 +58,12 @@ end
 describe("command sanity", function()
   before_each(function()
     install_mocks()
+    -- Set a current run so standard ask/act don't trigger model picker
+    client.set_current_run("test_run")
+    -- Seed model list so reset/fork can auto-pick via mocked vim.ui.select
+    client.get_available_models = function()
+      return {{ alias = "test_model", display = "test_model" }}
+    end
   end)
 
   after_each(function()

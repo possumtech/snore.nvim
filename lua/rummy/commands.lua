@@ -39,7 +39,6 @@ local function build_request_params(opts)
   local model = client.consume_selected_model()
   if model then
     params.model = model
-    params.reset = true
   end
 
 
@@ -70,14 +69,62 @@ local function read_md_file(name_to_path, name)
   return table.concat(vim.fn.readfile(name_to_path[name]), "\n")
 end
 
+local function needs_model(opts)
+  local client = require("rummy.client")
+  local has_run = client.get_current_run()
+  local has_model = client.consume_selected_model()
+  if has_model then
+    client.set_selected_model(has_model) -- put it back, build_request_params will consume it
+    return false
+  end
+  return not has_run or opts.reset or opts.fork
+end
+
+local function pick_model_then(callback)
+  local client = require("rummy.client")
+  local models = client.get_available_models()
+  if #models == 0 then
+    client.send("getModels", {})
+    local ok = vim.wait(3000, function() return #client.get_available_models() > 0 end, 50)
+    if not ok then
+      client.notify("No models available. Try RummyInit first.", vim.log.levels.WARN)
+      return
+    end
+    models = client.get_available_models()
+  end
+  local options = {}
+  for _, m in ipairs(models) do
+    table.insert(options, m.display or m.alias or m.actual)
+  end
+  vim.ui.select(options, { prompt = "Select Model:" }, function(choice)
+    if not choice then return end
+    client.set_selected_model(choice)
+    callback()
+  end)
+end
+
 M.ask = function(opts)
-  local params = build_request_params(opts)
-  require("rummy.client").send("ask", params)
+  if needs_model(opts) then
+    pick_model_then(function()
+      local params = build_request_params(opts)
+      require("rummy.client").send("ask", params)
+    end)
+  else
+    local params = build_request_params(opts)
+    require("rummy.client").send("ask", params)
+  end
 end
 
 M.act = function(opts)
-  local params = build_request_params(opts)
-  require("rummy.client").send("act", params)
+  if needs_model(opts) then
+    pick_model_then(function()
+      local params = build_request_params(opts)
+      require("rummy.client").send("act", params)
+    end)
+  else
+    local params = build_request_params(opts)
+    require("rummy.client").send("act", params)
+  end
 end
 
 M.run = function(opts)
@@ -169,18 +216,18 @@ M.setup = function()
 
   vim.api.nvim_create_user_command("RummyRename", function(opts)
     local client = require("rummy.client")
+    local run = client.get_current_run()
+    if not run then
+      client.notify("No active run to rename", vim.log.levels.WARN)
+      return
+    end
     local new_name = opts.args
     if new_name == "" then
-      require("rummy.client").notify("Usage: RummyRename <name>", vim.log.levels.ERROR)
+      client.notify("Usage: RummyRename <name>", vim.log.levels.ERROR)
       return
     end
     if not new_name:match("^[a-z_]+$") or #new_name > 20 then
-      require("rummy.client").notify("Name must be [a-z_], max 20 chars", vim.log.levels.ERROR)
-      return
-    end
-    local run = client.get_current_run()
-    if not run then
-      require("rummy.client").notify("No active run to rename", vim.log.levels.WARN)
+      client.notify("Name must be [a-z_], max 20 chars", vim.log.levels.ERROR)
       return
     end
     client.send("run/rename", { run = run, name = new_name })

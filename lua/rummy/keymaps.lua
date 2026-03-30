@@ -22,7 +22,10 @@ M.setup = function()
 
   -- Run Management
   map_if_empty("n", "<leader>ar", ":RummyRuns<CR>", "Rummy: Switch Run")
-  map_if_empty("n", "<leader>aM", ":RummyRename ", "Rummy: Rename Run")
+  vim.keymap.set("n", "<leader>aR", function()
+    local run = require("rummy.client").get_current_run() or ""
+    vim.api.nvim_feedkeys(":RummyRename " .. run, "n", false)
+  end, { desc = "Rummy: Rename Run", silent = false })
   map_if_empty("n", "<leader>as", ":RummySkill<CR>", "Rummy: Toggle Skills")
   map_if_empty("n", "<leader>aY", ":RummyYolo<CR>", "Rummy: Toggle Yolo")
 
@@ -33,7 +36,7 @@ M.setup = function()
   -- Context Management
   map_if_empty("n", "<leader>aA", ":RummyActive<CR>", "Rummy: Set Active")
   map_if_empty("n", "<leader>aI", ":RummyIgnore<CR>", "Rummy: Set Ignored")
-  map_if_empty("n", "<leader>aR", ":RummyReadOnly<CR>", "Rummy: Set ReadOnly")
+  map_if_empty("n", "<leader>aO", ":RummyReadOnly<CR>", "Rummy: Set ReadOnly")
   map_if_empty("n", "<leader>aD", ":RummyDrop<CR>", "Rummy: Drop from Context")
 
   -- Diff Management
