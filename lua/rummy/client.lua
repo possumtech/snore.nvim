@@ -44,6 +44,7 @@ local run_tokens_in = 0      -- cumulative from server
 local run_tokens_out = 0     -- cumulative from server
 local run_cost = nil         -- cumulative from server
 local context_effective = nil -- current effective context limit (nil = model default)
+local context_max = nil       -- model's max context window from telemetry
 
 M.get_model_display = function()
   return current_run or model_display
@@ -77,6 +78,7 @@ end
 
 -- Context: client does percent math, server stores absolute limit
 M.get_context_effective = function() return context_effective end
+M.get_context_max = function() return context_max end
 
 M.context_down = function()
   if not context_effective then
@@ -134,6 +136,7 @@ M.reset_run_stats = function()
   run_tokens_out = 0
   run_cost = nil
   context_effective = nil
+  context_max = nil
 end
 
 M.get_run_status = function() return run_status end
@@ -417,8 +420,9 @@ local function handle_run_state(params)
   if tel.modelAlias and tel.modelAlias ~= "" then
     model_display = tel.modelAlias
   end
-  if tel.context_size and not context_effective then
-    context_effective = tel.context_size
+  if tel.context_size then
+    context_max = tel.context_size
+    if not context_effective then context_effective = tel.context_size end
   end
 
   -- Render modal

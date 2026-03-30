@@ -82,6 +82,29 @@ M.text = function()
     table.insert(parts, "$" .. string.format("%.4f", cost))
   end
 
+  -- Context bar
+  local ctx_max = client.get_context_max()
+  if ctx_max and ctx_max > 0 then
+    local ctx_eff = client.get_context_effective() or ctx_max
+    local bar_width = 10
+    local used_frac = math.min(tokens_in / ctx_max, 1)
+    local limit_frac = math.min(ctx_eff / ctx_max, 1)
+    local used_cells = math.floor(used_frac * bar_width + 0.5)
+    local limit_cell = math.floor(limit_frac * bar_width + 0.5)
+
+    local bar = {}
+    for i = 1, bar_width do
+      if i == limit_cell and limit_cell < bar_width then
+        table.insert(bar, "│")
+      elseif i <= used_cells then
+        table.insert(bar, "█")
+      else
+        table.insert(bar, "░")
+      end
+    end
+    table.insert(parts, "[" .. table.concat(bar) .. "]")
+  end
+
   -- Yolo
   if require("rummy.diff").is_yolo() then
     table.insert(parts, "󰈻")
