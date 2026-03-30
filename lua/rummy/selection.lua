@@ -57,17 +57,19 @@ function M.get_selection(start_pos, end_pos, forced_mode)
   local rel_path = client.get_relative_path(abs_path)
   local is_modified = vim.bo.modified
 
+  local sel = {
+    file = rel_path,
+    text = selected_text,
+  }
   if is_modified then
-    return string.format(
-      '<selection file="%s" modified="true">\n%s\n</selection>',
-      rel_path, selected_text
-    )
+    sel.modified = true
   else
-    return string.format(
-      '<selection file="%s" first_row="%d" first_col="%d" final_row="%d" final_col="%d">\n%s\n</selection>',
-      rel_path, r1, c1, r2, c2, selected_text
-    )
+    sel.first_row = r1
+    sel.first_col = c1
+    sel.final_row = r2
+    sel.final_col = c2
   end
+  return vim.json.encode(sel)
 end
 
 return M

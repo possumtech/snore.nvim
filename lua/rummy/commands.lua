@@ -144,13 +144,11 @@ M.run = function(opts)
 
   -- Visual Selection Protocol for Run mode
   if selection then
-    -- Extract raw text from the selection XML for local execution
-    local selected_text = selection:match("<selection.->\n(.-)\n</selection>")
+    local ok, sel = pcall(vim.json.decode, selection)
+    local selected_text = ok and sel.text or selection
     if cmd ~= "" then
-      -- Command = annotation, Parameters = selection
       params = selected_text
     else
-      -- Command = selection
       cmd = selected_text
     end
   end
@@ -162,7 +160,7 @@ M.run = function(opts)
 
   local full_cmd = cmd .. (params ~= "" and (" " .. params) or "")
   local output = vim.fn.system(full_cmd)
-  local packet = string.format('<selection command="%s" type="output">\n%s\n</selection>', cmd, output)
+  local packet = vim.json.encode({ command = cmd, type = "output", output = output })
   opts.args = packet
   local request_params = build_request_params(opts)
   require("rummy.client").send("act", request_params)
@@ -257,7 +255,7 @@ M.setup = function()
 
     vim.ui.input({ prompt = "Send to " .. model .. "? [Message/ESC to cancel]: " }, function(input)
       if input then
-        local packet = string.format('<selection command="%s" type="output">\n%s\n</selection>%s', M._test_command, output, input)
+        local packet = vim.json.encode({ command = M._test_command, type = "output", output = output }) .. input
         client.send("act", {
           prompt = packet,
           run = client.get_current_run(),
@@ -275,7 +273,7 @@ M.setup = function()
     end
 
     local output = vim.fn.system(M._test_command)
-    local packet = string.format('<selection command="%s" type="output">\n%s\n</selection>', M._test_command, output)
+    local packet = vim.json.encode({ command = M._test_command, type = "output", output = output })
     client.send("act", {
       prompt = packet,
       run = client.get_current_run(),

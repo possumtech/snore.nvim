@@ -213,7 +213,7 @@ describe("command sanity", function()
     it("RummyRun executes command and sends act via input callback", function()
       vim.cmd("RummyRun echo hello")
       assert.are.equals("act", last_sent().method)
-      assert.is_not_nil(last_sent().params.prompt:match("selection"))
+      assert.is_not_nil(last_sent().params.prompt:match("output"))
     end)
 
     it("RummyTest with args sets command", function()
