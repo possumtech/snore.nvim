@@ -446,21 +446,21 @@ M.setup = function()
     require("rummy.client").notify("Stopped", vim.log.levels.INFO)
   end, {})
 
-  -- Temperature: local display value, server owns actual state
-  local temp_display = 1.0
-
+  -- Arrow controls: server owns state, we just send RPCs
   vim.api.nvim_create_user_command("RummyTempUp", function()
-    local client = require("rummy.client")
-    temp_display = math.min(2.0, math.floor((temp_display + 0.1) * 10 + 0.5) / 10)
-    client.set_temperature(temp_display)
-    client.notify("Temperature " .. string.format("%.1f", temp_display))
+    require("rummy.client").send("temperatureUp", {})
   end, {})
 
   vim.api.nvim_create_user_command("RummyTempDown", function()
-    local client = require("rummy.client")
-    temp_display = math.max(0.0, math.floor((temp_display - 0.1) * 10 + 0.5) / 10)
-    client.set_temperature(temp_display)
-    client.notify("Temperature " .. string.format("%.1f", temp_display))
+    require("rummy.client").send("temperatureDown", {})
+  end, {})
+
+  vim.api.nvim_create_user_command("RummyContextUp", function()
+    require("rummy.client").send("contextUp", {})
+  end, {})
+
+  vim.api.nvim_create_user_command("RummyContextDown", function()
+    require("rummy.client").send("contextDown", {})
   end, {})
 
   -- Context management via Pattern-based Actions

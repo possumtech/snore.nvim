@@ -12,7 +12,6 @@ describe("rummy.nvim structural integrity", function()
     return table.concat(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), "\n")
   end
 
-  it("renders promoted sections (SUMMARY, UNKNOWNS) and PACKETS with TELEMETRY", function()
     ui.render_run_state("struct-1", {
       run = "struct-1",
       turn = 1,
@@ -33,7 +32,6 @@ describe("rummy.nvim structural integrity", function()
     local text = get_buffer_text()
     assert.is_not_nil(text:match("─── SUMMARY"), "SUMMARY section missing")
     assert.is_not_nil(text:match("Fixed it"), "Summary content missing")
-    assert.is_not_nil(text:match("─── UNKNOWNS"), "UNKNOWNS section missing")
     assert.is_not_nil(text:match("─── PACKETS"), "PACKETS section missing")
     assert.is_not_nil(text:match("──── TELEMETRY"), "TELEMETRY packet missing")
   end)
@@ -52,6 +50,5 @@ describe("rummy.nvim structural integrity", function()
 
     local text = get_buffer_text()
     assert.is_nil(text:match("─── SUMMARY"), "SUMMARY should not exist when nil")
-    assert.is_nil(text:match("─── UNKNOWNS"), "UNKNOWNS should not exist when empty")
   end)
 end)

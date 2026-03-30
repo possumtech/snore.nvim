@@ -34,9 +34,11 @@ M.setup = function()
   map_if_empty("n", "<leader>as", ":RummySkill<CR>", "Rummy: Toggle Skills")
   map_if_empty("n", "<leader>aY", ":RummyYolo<CR>", "Rummy: Toggle Yolo")
 
-  -- Temperature
+  -- Arrow Controls
   map_if_empty("n", "<leader>a<Up>", ":RummyTempUp<CR>", "Rummy: Temperature Up")
   map_if_empty("n", "<leader>a<Down>", ":RummyTempDown<CR>", "Rummy: Temperature Down")
+  map_if_empty("n", "<leader>a<Right>", ":RummyContextUp<CR>", "Rummy: Context Up")
+  map_if_empty("n", "<leader>a<Left>", ":RummyContextDown<CR>", "Rummy: Context Down")
 
   -- Context Management
   map_if_empty("n", "<leader>aA", ":RummyActive<CR>", "Rummy: Set Active")

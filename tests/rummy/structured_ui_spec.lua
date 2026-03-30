@@ -46,7 +46,6 @@ describe("rummy.nvim structured state rendering", function()
     assert.is_not_nil(text:match("── run%-full"), "Turn header missing")
     assert.is_not_nil(text:match("─── SUMMARY"), "Summary section missing")
     assert.is_not_nil(text:match("Concise summary"), "Summary content missing")
-    assert.is_not_nil(text:match("─── UNKNOWNS"), "Unknowns section missing")
     assert.is_not_nil(text:match("─── PACKETS"), "Packets section missing")
   end)
 

@@ -183,7 +183,6 @@ M.render_turn = function(turn)
 
   -- Promoted sections
   add_section("SUMMARY", render_value(turn.summary, false), "RummyBlock_SUMMARY", true)
-  add_section("UNKNOWNS", render_value(turn.unknowns, true), "RummyBlock_KNOWN", false)
 
   -- Render history as structured list
   local history_lines = {}
