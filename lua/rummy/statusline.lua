@@ -90,6 +90,11 @@ M.text = function()
     table.insert(parts, "🧠[" .. pct .. "% of " .. format_tokens(ctx_eff) .. "]")
   end
 
+  -- Wizard
+  if require("rummy.wizard").is_enchanted() then
+    table.insert(parts, "🧙")
+  end
+
   -- Yolo
   if require("rummy.diff").is_yolo() then
     table.insert(parts, "󰈻")

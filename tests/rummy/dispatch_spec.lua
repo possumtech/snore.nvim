@@ -206,12 +206,14 @@ describe("notification dispatch chain", function()
         params = make_state({
           proposed = {
             {
-              key = "/:prompt_user/1",
-              tool = "prompt_user",
-              target = "Pick a style",
-              value = {
-                { label = "Haiku", description = "Short poem" },
-                { label = "Limerick", description = "Funny verse" },
+              key = "/:ask_user:1",
+              type = "ask_user",
+              meta = {
+                question = "Pick a style",
+                options = {
+                  { label = "Haiku", description = "Short poem" },
+                  { label = "Limerick", description = "Funny verse" },
+                },
               },
             },
           },
@@ -227,10 +229,12 @@ describe("notification dispatch chain", function()
         params = make_state({
           proposed = {
             {
-              key = "/:edit/1",
-              tool = "edit",
-              target = "test.lua",
-              value = "--- a/test.lua\n+++ b/test.lua\n@@ -1,1 +1,1 @@\n-old\n+new\n",
+              key = "/:edit:1",
+              type = "edit",
+              meta = {
+                file = "test.lua",
+                patch = "--- a/test.lua\n+++ b/test.lua\n@@ -1,1 +1,1 @@\n-old\n+new\n",
+              },
             },
           },
         }),
@@ -245,10 +249,9 @@ describe("notification dispatch chain", function()
         params = make_state({
           proposed = {
             {
-              key = "/:edit/1",
-              tool = "edit",
-              target = "test.lua",
-              value = vim.NIL,
+              key = "/:edit:1",
+              type = "edit",
+              meta = { file = "test.lua", patch = vim.NIL },
             },
           },
         }),
@@ -257,7 +260,7 @@ describe("notification dispatch chain", function()
       local msg = last_sent()
       assert.are.equals("run/resolve", msg.method)
       assert.are.equals("reject", msg.params.resolution.action)
-      assert.are.equals("/:edit/1", msg.params.resolution.key)
+      assert.are.equals("/:edit:1", msg.params.resolution.key)
     end)
 
     it("proposed with env triggers command execution", function()
@@ -272,10 +275,9 @@ describe("notification dispatch chain", function()
         params = make_state({
           proposed = {
             {
-              key = "/:env/1",
-              tool = "env",
-              target = "echo hello",
-              value = nil,
+              key = "/:env:1",
+              type = "env",
+              meta = { command = "echo hello" },
             },
           },
         }),

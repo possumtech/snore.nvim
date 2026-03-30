@@ -457,6 +457,15 @@ M.setup = function()
     require("rummy.client").context_down()
   end, {})
 
+  -- Wizard (Magic Document)
+  vim.api.nvim_create_user_command("RummyWizard", function()
+    require("rummy.wizard").summon()
+  end, {})
+
+  vim.api.nvim_create_user_command("RummyDismiss", function()
+    require("rummy.wizard").dismiss()
+  end, {})
+
   -- Context management via Pattern-based Actions
   vim.api.nvim_create_user_command("RummyActive", function(opts)
     local client = require("rummy.client")

@@ -32,6 +32,7 @@ build = {
       ["rummy.statusline"] = "lua/rummy/statusline.lua",
       ["rummy.selection"] = "lua/rummy/selection.lua",
       ["rummy.health"] = "lua/rummy/health.lua",
+      ["rummy.wizard"] = "lua/rummy/magic.lua",
       ["rummy.background_client"] = "lua/rummy/background_client.lua",
    }
 }

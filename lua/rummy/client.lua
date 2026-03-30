@@ -211,6 +211,15 @@ local function handle_response(payload)
     log("INIT: project initialized")
   elseif method == "GETMODELS" then
     available_models = result
+  elseif method == "GETMODELINFO" then
+    vim.schedule(function()
+      if result.context_size then
+        context_max = result.context_size
+        if not context_effective then context_effective = result.context_size end
+      end
+      if result.alias then model_display = result.alias end
+      redraw_statusline()
+    end)
   elseif method == "DISCOVER" then
     log("DISCOVER: " .. vim.json.encode(result))
   elseif method == "GETRUNS" then
@@ -314,32 +323,31 @@ local function handle_response(payload)
 end
 
 -- Process a single proposed item from run/state
+-- Server contract: { key, type, meta }
 local function resolve_proposed(run, item)
-  local tool = item.tool or ""
+  local tool = item.type or ""
   local key = item.key
-  local target = item.target or ""
+  local meta = item.meta or {}
 
   if tool == "edit" or tool == "create" or tool == "delete" then
-    -- Queue as diff finding
     require("rummy.diff").push({
       key = key,
       tool = tool,
-      file = target,
-      patch = item.value,
+      file = meta.file or "",
+      patch = meta.patch,
       run = run,
     })
 
   elseif tool == "env" or tool == "run" then
-    -- Command execution with two-step confirmation
-    local kind = tool
-    log(kind:upper() .. ": " .. target)
+    local command = meta.command or ""
+    log(tool:upper() .. ": " .. command)
 
     local function reject()
       M.send("run/resolve", { run = run, resolution = { key = key, action = "reject" } })
     end
 
     local function execute_and_confirm()
-      local output = vim.fn.system(target)
+      local output = vim.fn.system(command)
       if require("rummy.diff").is_yolo() then
         M.send("run/resolve", { run = run, resolution = { key = key, action = "accept", output = output } })
         return
@@ -347,7 +355,7 @@ local function resolve_proposed(run, item)
       local preview = output:sub(1, 200)
       if #output > 200 then preview = preview .. "…" end
       vim.ui.input({
-        prompt = M.get_model_display() .. " [" .. kind .. "] output: " .. preview:gsub("\n", " ") .. " [Enter=send / ESC=withhold]: ",
+        prompt = M.get_model_display() .. " [" .. tool .. "] output: " .. preview:gsub("\n", " ") .. " [Enter=send / ESC=withhold]: ",
       }, function(confirm)
         if confirm == nil then reject() else
           M.send("run/resolve", { run = run, resolution = { key = key, action = "accept", output = output } })
@@ -359,18 +367,17 @@ local function resolve_proposed(run, item)
       execute_and_confirm()
     else
       vim.ui.input({
-        prompt = M.get_model_display() .. " [" .. kind .. "]: " .. target .. " [Enter=allow / ESC=deny]: ",
+        prompt = M.get_model_display() .. " [" .. tool .. "]: " .. command .. " [Enter=allow / ESC=deny]: ",
       }, function(input)
         if input == nil then reject() else execute_and_confirm() end
       end)
     end
 
-  elseif tool == "prompt_user" then
-    -- Model question — show picker
-    local question = target or "?"
+  elseif tool == "ask_user" then
+    local question = meta.question or "?"
     local options = {}
-    if type(item.value) == "table" then
-      for _, opt in ipairs(item.value) do
+    if type(meta.options) == "table" then
+      for _, opt in ipairs(meta.options) do
         if type(opt) == "table" and opt.label then
           if not opt.label:match("^Other") then table.insert(options, opt.label) end
         elseif type(opt) == "string" then

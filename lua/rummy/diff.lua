@@ -206,10 +206,16 @@ M.push = function(params)
   table.insert(pending, finding)
 
   if yolo then
-    -- Auto-apply and resolve immediately
     local ok = apply_patch_to_file(finding)
     resolve(finding, ok and "accept" or "reject")
     require("rummy.client").notify("[yolo] " .. (ok and "Applied" or "Failed") .. " " .. tostring(finding.file))
+    return
+  end
+
+  if require("rummy.wizard").should_auto_accept(finding.file) then
+    local ok = apply_patch_to_file(finding)
+    resolve(finding, ok and "accept" or "reject")
+    if ok then require("rummy.wizard").on_edit_accepted(finding.file) end
     return
   end
 
