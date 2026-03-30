@@ -2,6 +2,54 @@ local M = {}
 local client = require("rummy.client")
 
 local enchanted = {} -- buf -> { mode = "chat"|"fim", augroup = id }
+local wizard_counter = 0
+
+-- Send an act through the model selection gate
+local function wizard_send(prompt, path)
+  local run = client.get_current_run()
+  local model = client.consume_selected_model()
+
+  local function do_send()
+    local params = { prompt = prompt, activeFiles = { path } }
+    params.run = client.get_current_run()
+    local m = client.consume_selected_model()
+    if m then params.model = m end
+    client.send("act", params)
+  end
+
+  if run and not model then
+    do_send()
+    return
+  end
+
+  -- No run — need model selection first
+  local models = client.get_available_models()
+  if #models == 0 then
+    client.send("getModels", {})
+    vim.wait(3000, function() return #client.get_available_models() > 0 end, 50)
+    models = client.get_available_models()
+  end
+  if #models == 0 then
+    client.notify("No models available. Try RummyInit first.", vim.log.levels.WARN)
+    return
+  end
+
+  if model then
+    client.set_selected_model(model)
+    do_send()
+    return
+  end
+
+  local options = {}
+  for _, m in ipairs(models) do
+    table.insert(options, m.display or m.alias or m.actual)
+  end
+  vim.ui.select(options, { prompt = "🧙 Select Model:" }, function(choice)
+    if not choice then return end
+    client.set_selected_model(choice)
+    do_send()
+  end)
+end
 
 M.is_enchanted = function(buf)
   buf = buf or vim.api.nvim_get_current_buf()
@@ -68,7 +116,7 @@ local function handle_chat(buf)
       .. 'Keep your response natural and conversational.',
       path
     )
-    client.send("act", { prompt = prompt, run = client.get_current_run(), activeFiles = { path } })
+    wizard_send(prompt, path)
     return
   end
 
@@ -92,7 +140,7 @@ local function handle_chat(buf)
         .. 'Do not prefix your response with ">> ".',
         path
       )
-      client.send("act", { prompt = prompt, run = client.get_current_run(), activeFiles = { path } })
+      wizard_send(prompt, path)
     end
   end
 end
@@ -124,7 +172,7 @@ local function handle_fim(buf)
           path, hint, i, hint
         )
       end
-      client.send("act", { prompt = prompt, run = client.get_current_run(), activeFiles = { path } })
+      wizard_send(prompt, path)
       return -- one marker per save
     end
   end

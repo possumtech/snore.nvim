@@ -57,6 +57,7 @@ M.notify = function(msg, level)
 end
 
 M.has_interacted = function() return interacted end
+M.mark_interacted = function() interacted = true end
 
 M.set_current_run = function(rid) current_run = rid end
 M.get_current_run = function() return current_run end
@@ -609,6 +610,7 @@ M.stop = function()
 end
 
 M.send = function(method, params, is_notification)
+  interacted = true
   start_background_job()
   local request = { jsonrpc = "2.0", method = method, params = params or {} }
   if not is_notification then

@@ -49,7 +49,8 @@ M.text = function()
   local persona = client.get_persona_name()
   local alias = client.get_model_display()
 
-  if not client.has_interacted() and not client.get_current_run() then
+  local wizard = require("rummy.wizard").is_enchanted()
+  if not wizard and not client.has_interacted() and not client.get_current_run() then
     return ""
   end
 
@@ -91,7 +92,7 @@ M.text = function()
   end
 
   -- Wizard
-  if require("rummy.wizard").is_enchanted() then
+  if wizard then
     table.insert(parts, "🧙")
   end
 
