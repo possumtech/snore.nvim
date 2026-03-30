@@ -206,8 +206,6 @@ M.setup = function()
 
   vim.api.nvim_create_user_command("RummyRuns", function()
     local client = require("rummy.client")
-    -- TODO: getRuns response handler needed in client.lua to populate runs list
-    -- For now, send the RPC and notify
     client.send("getRuns", {})
   end, {})
 
@@ -228,9 +226,6 @@ M.setup = function()
       return
     end
     client.send("run/rename", { run = run, name = new_name })
-    client.set_current_run(new_name)
-    require("rummy.ui").update_title()
-    require("rummy.client").notify("Renamed to '" .. new_name .. "'", vim.log.levels.INFO)
   end, { nargs = 1 })
 
   vim.api.nvim_create_user_command("RummyRun", M.run, { nargs = "*", range = true })

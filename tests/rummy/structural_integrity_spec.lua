@@ -12,6 +12,7 @@ describe("rummy.nvim structural integrity", function()
     return table.concat(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), "\n")
   end
 
+  it("renders promoted and packet sections from run/state", function()
     ui.render_run_state("struct-1", {
       run = "struct-1",
       turn = 1,

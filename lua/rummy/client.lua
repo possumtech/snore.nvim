@@ -191,11 +191,19 @@ local function handle_response(payload)
       }, function(choice)
         if choice then
           M.set_current_run(choice)
-          require("rummy.ui").show_run(choice)
           M.notify("Switched to run '" .. choice .. "'")
           redraw_statusline()
         end
       end)
+    end)
+  elseif method == "RUN/RENAME" then
+    vim.schedule(function()
+      if result.run then
+        current_run = result.run
+        require("rummy.ui").update_title()
+        M.notify("Renamed to '" .. result.run .. "'")
+        redraw_statusline()
+      end
     end)
   elseif method == "GETSKILLS" then
     vim.schedule(function()
