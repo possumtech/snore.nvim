@@ -111,29 +111,46 @@ All keymaps are polite — only applied via `require("rummy").apply_default_keym
 |---|---|---|---|
 | **Interaction** |
 | n | `<leader>aa` | `:AI<CR>` | Toggle Modal |
-| n | `<leader>a?` | `:AI? ` | Ask Mode (leaves cmdline open) |
-| n | `<leader>a:` | `:AI: ` | Act Mode (leaves cmdline open) |
-| n | `<leader>a!` | `:AI! ` | Run Mode (leaves cmdline open) |
-| v | `<leader>a?` | `:<C-U>AI? ` | Ask with visual selection |
-| v | `<leader>a:` | `:<C-U>AI: ` | Act with visual selection |
-| v | `<leader>a!` | `:<C-U>AI! ` | Run with visual selection |
+| n | `<leader>a?` | `:AI? ` | Ask Mode |
+| n | `<leader>a:` | `:AI: ` | Act Mode |
+| n | `<leader>a!` | `:AI! ` | Run Mode |
+| v | `<leader>a?` | `:AI? ` | Ask with selection |
+| v | `<leader>a:` | `:AI: ` | Act with selection |
+| v | `<leader>a!` | `:AI! ` | Run with selection |
+| **Modifiers** |
+| n | `<leader>af` | `:AI???? ` | Fork run |
+| n | `<leader>aN` | `:AI?? ` | New session |
+| n | `<leader>ad` | `:AI??? ` | Dumb/no context |
+| n | `<leader>ab` | `:AI... ` | BTW inject |
 | **Session** |
 | n | `<leader>aX` | `:AI/clear<CR>` | Clear Session |
 | n | `<leader>ax` | `:AI/stop<CR>` | Stop Generation |
 | n | `<leader>ap` | `:RummyPersona<CR>` | Select Persona |
 | n | `<leader>am` | `:RummyModel<CR>` | Select Model |
+| **Run Management** |
+| n | `<leader>ar` | `:RummyRuns<CR>` | Switch Run |
+| n | `<leader>aR` | `:RummyRename <run>` | Rename Run |
+| n | `<leader>as` | `:RummySkill<CR>` | Toggle Skills |
+| n | `<leader>aY` | `:RummyYolo<CR>` | Toggle Yolo |
+| **Temperature** |
+| n | `<leader>a<Up>` | `:RummyTempUp<CR>` | Temperature Up |
+| n | `<leader>a<Down>` | `:RummyTempDown<CR>` | Temperature Down |
 | **Context** |
 | n | `<leader>aA` | `:RummyActive<CR>` | Set Active |
 | n | `<leader>aI` | `:RummyIgnore<CR>` | Set Ignored |
 | n | `<leader>aO` | `:RummyReadOnly<CR>` | Set ReadOnly |
 | n | `<leader>aD` | `:RummyDrop<CR>` | Drop from Context |
 | **Diff** |
-| n | `<leader>ay` | `:RummyAccept<CR>` | Accept Change |
+| n | `<leader>ay` | `:RummyAccept<CR>` | Accept Proposal |
+| n | `<leader>ae` | `:RummyAcceptEdits<CR>` | Accept My Edits |
 | n | `<leader>an` | `:RummyReject<CR>` | Reject Change |
 | n | `<leader>a]` | `:RummyNext<CR>` | Next Diff |
 | n | `<leader>a[` | `:RummyPrev<CR>` | Prev Diff |
+| **Info** |
+| n | `<leader>aF` | `:RummyFiles<CR>` | List Files |
+| n | `<leader>aS` | `:RummyStatus<CR>` | File Status |
 | **Test** |
-| n | `<leader>at` | `:RummyTest ` | Set/Run Test (leaves cmdline open) |
+| n | `<leader>at` | `:RummyTest ` | Set/Run Test |
 | n | `<leader>aT` | `:RummyTestAuto<CR>` | Auto-Send Test Results |
 
 ---

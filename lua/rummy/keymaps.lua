@@ -15,6 +15,11 @@ M.setup = function()
   map_if_empty("n", "<leader>a:", ":AI: ", "Rummy: Act Mode")
   map_if_empty("n", "<leader>a!", ":AI! ", "Rummy: Run Mode")
 
+  map_if_empty("n", "<leader>af", ":AI???? ", "Rummy: Fork Run")
+  map_if_empty("n", "<leader>aN", ":AI?? ", "Rummy: New Session")
+  map_if_empty("n", "<leader>ad", ":AI??? ", "Rummy: Dumb/No Context")
+  map_if_empty("n", "<leader>ab", ":AI... ", "Rummy: BTW Inject")
+
   map_if_empty("n", "<leader>aX", ":AI/clear<CR>", "Rummy: Clear Session")
   map_if_empty("n", "<leader>ax", ":AI/stop<CR>", "Rummy: Stop Generation")
   map_if_empty("n", "<leader>ap", ":RummyPersona<CR>", "Rummy: Select Persona")
@@ -49,6 +54,10 @@ M.setup = function()
   -- Test
   map_if_empty("n", "<leader>at", ":RummyTest ", "Rummy: Set/Run Test")
   map_if_empty("n", "<leader>aT", ":RummyTestAuto<CR>", "Rummy: Auto-Send Test Results")
+
+  -- Info
+  map_if_empty("n", "<leader>aF", ":RummyFiles<CR>", "Rummy: List Files")
+  map_if_empty("n", "<leader>aS", ":RummyStatus<CR>", "Rummy: File Status")
 
   -- Visual mode mappings (keep '<,'> range so selection is captured)
   map_if_empty("v", "<leader>a?", ":AI? ", "Rummy: Ask Mode (Selection)")

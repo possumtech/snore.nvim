@@ -231,6 +231,15 @@ All keymaps are polite -- only applied via `require("rummy").apply_default_keyma
 | v | `<leader>a:` | Act with visual selection |
 | v | `<leader>a!` | Run with visual selection |
 
+### Modifiers
+
+| Mode | Key | Action |
+|---|---|---|
+| n | `<leader>af` | Fork run (opens command line) |
+| n | `<leader>aN` | New session (opens command line) |
+| n | `<leader>ad` | Dumb/no context (opens command line) |
+| n | `<leader>ab` | BTW inject message into run |
+
 ### Session
 
 | Mode | Key | Action |
@@ -269,10 +278,18 @@ All keymaps are polite -- only applied via `require("rummy").apply_default_keyma
 
 | Mode | Key | Action |
 |---|---|---|
-| n | `<leader>ay` | Accept change |
+| n | `<leader>ay` | Accept proposal |
+| n | `<leader>ae` | Accept my edits |
 | n | `<leader>an` | Reject change |
 | n | `<leader>a]` | Next diff |
 | n | `<leader>a[` | Previous diff |
+
+### Info
+
+| Mode | Key | Action |
+|---|---|---|
+| n | `<leader>aF` | List project files |
+| n | `<leader>aS` | File status |
 
 ### Test
 
