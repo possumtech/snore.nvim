@@ -450,11 +450,11 @@ M.setup = function()
   end, {})
 
   vim.api.nvim_create_user_command("RummyContextUp", function()
-    require("rummy.client").send("contextUp", {})
+    require("rummy.client").context_up()
   end, {})
 
   vim.api.nvim_create_user_command("RummyContextDown", function()
-    require("rummy.client").send("contextDown", {})
+    require("rummy.client").context_down()
   end, {})
 
   -- Context management via Pattern-based Actions

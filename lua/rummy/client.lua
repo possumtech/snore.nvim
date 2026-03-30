@@ -43,6 +43,7 @@ local run_status_text = nil  -- todo text or summary
 local run_tokens_in = 0      -- cumulative from server
 local run_tokens_out = 0     -- cumulative from server
 local run_cost = nil         -- cumulative from server
+local context_effective = nil -- current effective context limit (nil = model default)
 
 M.get_model_display = function()
   return current_run or model_display
@@ -74,6 +75,47 @@ M.set_temperature = function(t)
   M.send("setTemperature", { temperature = t })
 end
 
+-- Context: client does percent math, server stores absolute limit
+M.get_context_effective = function() return context_effective end
+
+M.context_down = function()
+  if not context_effective then
+    -- Need to fetch current value first
+    M._context_callback = function(result)
+      context_effective = result.effective
+      if context_effective then
+        local new_limit = math.floor(context_effective * 0.9)
+        M.send("setContextLimit", { limit = new_limit })
+      end
+    end
+    M.send("getContext", { model = model_display })
+    return
+  end
+  local new_limit = math.floor(context_effective * 0.9)
+  M.send("setContextLimit", { limit = new_limit })
+end
+
+M.context_up = function()
+  if not context_effective then
+    M._context_callback = function(result)
+      context_effective = result.effective
+      if context_effective then
+        local new_limit = math.floor(context_effective * 1.1)
+        M.send("setContextLimit", { limit = new_limit })
+      end
+    end
+    M.send("getContext", { model = model_display })
+    return
+  end
+  local new_limit = math.floor(context_effective * 1.1)
+  M.send("setContextLimit", { limit = new_limit })
+end
+
+M.context_reset = function()
+  context_effective = nil
+  M.send("setContextLimit", { limit = vim.NIL })
+end
+
 -- Skills: server owns state, client queries via getSkills
 M.query_skills = function(callback)
   -- Response handled in handle_response GETSKILLS branch
@@ -91,6 +133,7 @@ M.reset_run_stats = function()
   run_tokens_in = 0
   run_tokens_out = 0
   run_cost = nil
+  context_effective = nil
 end
 
 M.get_run_status = function() return run_status end
@@ -204,6 +247,27 @@ local function handle_response(payload)
         M.notify("Renamed to '" .. result.run .. "'")
         redraw_statusline()
       end
+    end)
+  elseif method == "GETCONTEXT" then
+    vim.schedule(function()
+      if result.effective then
+        context_effective = result.effective
+      end
+      if M._context_callback then
+        M._context_callback(result)
+        M._context_callback = nil
+      end
+    end)
+  elseif method == "SETCONTEXTLIMIT" then
+    vim.schedule(function()
+      if result.context_limit then
+        context_effective = result.context_limit
+        M.notify("Context: " .. tostring(result.context_limit) .. " tokens")
+      else
+        context_effective = nil
+        M.notify("Context: reset to model default")
+      end
+      redraw_statusline()
     end)
   elseif method == "GETSKILLS" then
     vim.schedule(function()
@@ -352,6 +416,9 @@ local function handle_run_state(params)
   if tel.cost then run_cost = tel.cost end
   if tel.modelAlias and tel.modelAlias ~= "" then
     model_display = tel.modelAlias
+  end
+  if tel.context_size and not context_effective then
+    context_effective = tel.context_size
   end
 
   -- Render modal
