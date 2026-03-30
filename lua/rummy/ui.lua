@@ -266,7 +266,7 @@ M.render_turn = function(turn)
       -- Open the CURRENT turn header
       for i = start_line + 1, math.min(start_line + #all_lines, last_line) do
         local text = vim.api.nvim_buf_get_lines(buf, i - 1, i, false)[1]
-        if text and text:match("^── Turn") then
+        if text and text:match("^── ") and not text:match("^─── ") then
           vim.api.nvim_win_set_cursor(0, { i, 0 })
           vim.cmd("normal! zv")
           break
@@ -334,6 +334,8 @@ M.toggle = function()
   vim.api.nvim_set_option_value("foldmethod", "expr", { win = win_id })
   vim.api.nvim_set_option_value("foldexpr", "v:lua.RummyFoldExpr(v:lnum)", { win = win_id })
   vim.api.nvim_set_option_value("conceallevel", 2, { win = win_id })
+  vim.api.nvim_set_option_value("wrap", true, { win = win_id })
+  vim.api.nvim_set_option_value("scrolloff", 3, { win = win_id })
 end
 
 M.render = function(text, append)
