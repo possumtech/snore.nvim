@@ -213,31 +213,11 @@ M.summon = function()
 
   if not mode then mode = "fim" end
 
-  -- Fetch models and present picker immediately
-  local models = client.get_available_models()
-  if #models == 0 then
-    client.send("getModels", {})
-    vim.wait(3000, function() return #client.get_available_models() > 0 end, 50)
-    models = client.get_available_models()
-  end
-  if #models == 0 then
-    client.notify("No models available. Try RummyInit first.", vim.log.levels.WARN)
-    return
-  end
-
-  local options = {}
-  for _, m in ipairs(models) do
-    table.insert(options, m.display or m.alias or m.actual)
-  end
-
-  vim.ui.select(options, { prompt = "🧙 Select Model:" }, function(choice)
-    if not choice then return end
-
+  require("rummy.commands").pick_model_then(function(model_alias)
     wizard_counter = wizard_counter + 1
     local wizard_name = "wizard_" .. wizard_counter
 
     -- Pre-create the server run so statusbar lights up immediately
-    client.set_selected_model(choice)
     client.set_current_run(wizard_name)
     client.mark_interacted()
 
@@ -253,7 +233,7 @@ M.summon = function()
       end
       client.send("run/rename", { run = server_alias, name = wizard_name })
     end
-    client.send("startRun", { model = choice, type = "act" })
+    client.send("startRun", { model = model_alias, type = "act" })
 
     local group = vim.api.nvim_create_augroup("RummyWizard_" .. buf, { clear = true })
     vim.api.nvim_create_autocmd("BufWritePost", {

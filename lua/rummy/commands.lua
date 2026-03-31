@@ -80,7 +80,23 @@ local function needs_model(opts)
   return not has_run or opts.reset or opts.fork
 end
 
-local function pick_model_then(callback)
+local function format_model_tokens(n)
+  if not n or n == 0 then return nil end
+  if n >= 1000000 then return string.format("%.0fM", n / 1000000) end
+  if n >= 1000 then return string.format("%.0fk", n / 1000) end
+  return tostring(n)
+end
+
+M.format_model_option = function(idx, m)
+  local name = m.display or m.alias or m.actual
+  local ctx = format_model_tokens(m.context_length)
+  if ctx then
+    return string.format("%d. %s (%s)", idx, name, ctx)
+  end
+  return string.format("%d. %s", idx, name)
+end
+
+M.pick_model_then = function(callback)
   local client = require("rummy.client")
   local models = client.get_available_models()
   if #models == 0 then
@@ -93,19 +109,23 @@ local function pick_model_then(callback)
     models = client.get_available_models()
   end
   local options = {}
-  for _, m in ipairs(models) do
-    table.insert(options, m.display or m.alias or m.actual)
+  local alias_map = {}
+  for i, m in ipairs(models) do
+    local label = M.format_model_option(i, m)
+    table.insert(options, label)
+    alias_map[label] = m.display or m.alias or m.actual
   end
   vim.ui.select(options, { prompt = "Select Model:" }, function(choice)
     if not choice then return end
-    client.set_selected_model(choice)
-    callback()
+    local alias = alias_map[choice]
+    client.set_selected_model(alias)
+    callback(alias)
   end)
 end
 
 M.ask = function(opts)
   if needs_model(opts) then
-    pick_model_then(function()
+    M.pick_model_then(function()
       local params = build_request_params(opts)
       require("rummy.client").send("ask", params)
     end)
@@ -117,7 +137,7 @@ end
 
 M.act = function(opts)
   if needs_model(opts) then
-    pick_model_then(function()
+    M.pick_model_then(function()
       local params = build_request_params(opts)
       require("rummy.client").send("act", params)
     end)

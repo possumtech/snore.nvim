@@ -226,31 +226,36 @@ local function handle_response(payload)
   elseif method == "GETRUNS" then
     vim.schedule(function()
       if type(result) ~= "table" then return end
-      local items = {}
-      for _, r in ipairs(result) do
-        table.insert(items, r.run or r)
-      end
-      if #items == 0 then
+      if #result == 0 then
         M.notify("No runs found", vim.log.levels.INFO)
         return
       end
-      vim.ui.select(items, {
-        prompt = "Select Run:",
-        format_item = function(item)
-          for _, r in ipairs(result) do
-            if (r.run or r) == item then
-              return item .. " (" .. (r.type or "?") .. ", " .. (r.status or "?") .. ")"
-            end
-          end
-          return item
-        end,
-      }, function(choice)
-        if choice then
-          M.set_current_run(choice)
-          M.notify("Switched to run '" .. choice .. "'")
-          redraw_statusline()
+      local items = {}
+      local alias_map = {}
+      for _, r in ipairs(result) do
+        local alias = r.run or r
+        local turn = r.turn or "?"
+        local status = r.status or "?"
+        local summary = r.summary or ""
+        local label = alias .. " → Turn " .. tostring(turn) .. ": " .. status
+        if summary ~= "" then
+          label = label .. " — " .. summary:sub(1, 60)
         end
+        table.insert(items, label)
+        alias_map[label] = alias
+      end
+      vim.ui.select(items, { prompt = "Select Run:" }, function(choice)
+        if not choice then return end
+        local alias = alias_map[choice]
+        M.set_current_run(alias)
+        redraw_statusline()
+        M.send("getRun", { run = alias })
       end)
+    end)
+  elseif method == "GETRUN" then
+    vim.schedule(function()
+      if type(result) ~= "table" then return end
+      require("rummy.ui").render_run_detail(result)
     end)
   elseif method == "RUN/RENAME" then
     vim.schedule(function()

@@ -37,9 +37,10 @@ end
 -- ── = turn (level 1), ─── = section (level 2), ──── = packet subsection (level 3)
 function _G.RummyFoldExpr(lnum)
   local line = vim.fn.getline(lnum)
-  if line:match("^── ") then return ">1" end
-  if line:match("^─── ") then return ">2" end
+  if line:match("^───── ") then return ">4" end
   if line:match("^──── ") then return ">3" end
+  if line:match("^─── ") then return ">2" end
+  if line:match("^── ") then return ">1" end
   if line:match("^%s*$") then return "=" end
   return "="
 end
@@ -49,6 +50,8 @@ local function setup_buf(buf)
   vim.api.nvim_set_option_value("filetype", "markdown", { buf = buf })
   vim.api.nvim_buf_set_name(buf, "Rummy History")
   vim.api.nvim_set_option_value("modifiable", false, { buf = buf })
+  vim.keymap.set("n", "q", function() M.toggle() end, { buffer = buf, silent = true })
+  vim.keymap.set("n", "<Esc>", function() M.toggle() end, { buffer = buf, silent = true })
   setup_highlights()
 end
 
@@ -315,6 +318,157 @@ M.show_run = function(run_id)
     M.render_turn(turn)
   end
   M.update_title()
+end
+
+-- Render full run detail from getRun response.
+-- Structure:
+--   ── runalias → Turn #: status        (collapsed)
+--   last_user_prompt                     (expanded, inline)
+--   last_summary                         (expanded, inline)
+--   ─── context                          (collapsed)
+--   ──── telemetry                       (collapsed)
+--   ──── reasoning                       (collapsed)
+--   ──── content                         (collapsed)
+--   ──── history                         (expanded)
+--   ───── tool: path                     (collapsed)
+M.render_run_detail = function(detail)
+  if is_empty(detail) then return end
+
+  local buf = ensure_buffer()
+  clear_buffer()
+  active_run_id = detail.run
+
+  local lines = {}
+  local open_ranges = {} -- { start, stop } ranges to unfold
+
+  local function emit(text)
+    for _, l in ipairs(vim.split(tostring(text), "\n")) do
+      table.insert(lines, l)
+    end
+  end
+
+  -- ── run header (level 1, collapsed)
+  local header = "── " .. tostring(detail.run) .. " → Turn " .. tostring(detail.turn or "?") .. ": " .. tostring(detail.status or "?") .. " ──"
+  emit(header)
+  emit("")
+
+  -- last_user_prompt (expanded, inline — not a fold section)
+  local prompt_start = #lines
+  if not is_empty(detail.last_user_prompt) then
+    emit(detail.last_user_prompt)
+    emit("")
+  end
+
+  -- last_summary (expanded, inline)
+  if not is_empty(detail.last_summary) then
+    emit(detail.last_summary)
+    emit("")
+  end
+  table.insert(open_ranges, { prompt_start + 1, #lines })
+
+  -- ─── context (level 2, collapsed)
+  local ctx = detail.context or {}
+
+  emit("─── context ───")
+  emit("")
+
+  -- ──── telemetry (level 3, collapsed)
+  if not is_empty(ctx.telemetry) then
+    emit("──── telemetry ────")
+    emit("")
+    local tel = ctx.telemetry
+    if tel.prompt_tokens then emit("prompt_tokens: " .. tostring(tel.prompt_tokens)) end
+    if tel.completion_tokens then emit("completion_tokens: " .. tostring(tel.completion_tokens)) end
+    if tel.total_tokens then emit("total_tokens: " .. tostring(tel.total_tokens)) end
+    if tel.cost then emit("cost: $" .. string.format("%.6f", tel.cost)) end
+    emit("")
+  end
+
+  -- ──── reasoning (level 3, collapsed)
+  if not is_empty(ctx.reasoning) then
+    emit("──── reasoning ────")
+    emit("")
+    for _, r in ipairs(ctx.reasoning) do
+      emit("[turn " .. tostring(r.turn) .. "] " .. tostring(r.path))
+      if not is_empty(r.value) then emit(r.value) end
+      emit("")
+    end
+  end
+
+  -- ──── content (level 3, collapsed)
+  if not is_empty(ctx.content) then
+    emit("──── content ────")
+    emit("")
+    for _, c in ipairs(ctx.content) do
+      emit("[turn " .. tostring(c.turn) .. "] " .. tostring(c.path))
+      if not is_empty(c.value) then emit(c.value) end
+      emit("")
+    end
+  end
+
+  -- ──── history (level 3, expanded)
+  if not is_empty(ctx.history) then
+    local hist_start = #lines
+    emit("──── history ────")
+    emit("")
+    for _, h in ipairs(ctx.history) do
+      local scheme = h.scheme or "?"
+      local path = h.path or ""
+      local status = h.status or ""
+      -- ───── individual tool entry (level 4, collapsed)
+      emit("───── " .. scheme .. ": " .. path .. " (" .. status .. ") ─────")
+      emit("")
+      if not is_empty(h.value) then
+        emit(h.value)
+        emit("")
+      end
+      if not is_empty(h.meta) then
+        emit("```")
+        emit(vim.inspect(h.meta))
+        emit("```")
+        emit("")
+      end
+    end
+    table.insert(open_ranges, { hist_start + 1, #lines })
+  end
+
+  -- Write to buffer
+  vim.api.nvim_set_option_value("modifiable", true, { buf = buf })
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  vim.api.nvim_set_option_value("modifiable", false, { buf = buf })
+
+  -- Open modal if not visible
+  if not win_id or not vim.api.nvim_win_is_valid(win_id) then
+    M.toggle()
+  end
+
+  -- Apply folding
+  if win_id and vim.api.nvim_win_is_valid(win_id) then
+    local title = " " .. tostring(detail.run) .. " "
+    vim.api.nvim_win_set_config(win_id, { title = title, title_pos = "center" })
+    vim.api.nvim_win_call(win_id, function()
+      vim.wo.foldmethod = "expr"
+      vim.wo.foldexpr = "v:lua.RummyFoldExpr(v:lnum)"
+      vim.wo.foldenable = true
+      vim.cmd("normal! zx")
+      vim.cmd("normal! zM")
+
+      -- Open the run header
+      vim.api.nvim_win_set_cursor(0, { 1, 0 })
+      vim.cmd("normal! zv")
+
+      -- Open ranges marked as expanded (prompt/summary, history)
+      for _, range in ipairs(open_ranges) do
+        if range[1] >= 1 and range[1] <= vim.api.nvim_buf_line_count(buf) then
+          vim.api.nvim_win_set_cursor(0, { range[1], 0 })
+          vim.cmd("normal! zv")
+        end
+      end
+
+      -- Cursor to top
+      vim.api.nvim_win_set_cursor(0, { 1, 0 })
+    end)
+  end
 end
 
 M.toggle = function()
