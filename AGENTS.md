@@ -1,4 +1,4 @@
-# Rummy.nvim — Project Scratchpad
+#\a Rummy.nvim — Project Scratchpad
 
 ## Principles
 

@@ -1,10 +1,10 @@
 -- Diff finding resolution engine.
 --
 -- Protocol:
---   1. proposed[] items with tool=edit/create/delete arrive in run/state.
+--   1. proposed[] items with tool=edit/create arrive in run/state.
 --      Shape: { key, tool, file, patch, run }
 --   2. Client shows vimdiff, then sends run/resolve:
---      { run, resolution: { key, action: "accept"|"reject" } }
+--      { run, resolution: { path, action: "accept"|"reject" } }
 --   3. After all proposed items resolved, server auto-resumes the run.
 
 local M = {}
@@ -51,8 +51,8 @@ end
 
 local function resolve(finding, action)
   local run = finding.run or client.get_current_run()
-  log("RESOLVE: key=" .. tostring(finding.key) .. " action=" .. action)
-  client.send("run/resolve", { run = run, resolution = { key = finding.key, action = action } })
+  log("RESOLVE: path=" .. tostring(finding.key) .. " action=" .. action)
+  client.send("run/resolve", { run = run, resolution = { path = finding.key, action = action } })
 end
 
 local function apply_patch_to_file(finding)

@@ -259,6 +259,21 @@ local function handle_response(payload)
         require("rummy.ui").update_title()
         M.notify("Renamed to '" .. result.run .. "'")
         redraw_statusline()
+        if M._rename_callback then
+          M._rename_callback(result.run)
+          M._rename_callback = nil
+        end
+      end
+    end)
+  elseif method == "STARTRUN" then
+    vim.schedule(function()
+      if result.run then
+        current_run = result.run
+        redraw_statusline()
+        if M._startrun_callback then
+          M._startrun_callback(result.run)
+          M._startrun_callback = nil
+        end
       end
     end)
   elseif method == "GETCONTEXT" then
@@ -324,33 +339,108 @@ local function handle_response(payload)
 end
 
 -- Process a single proposed item from run/state
--- Server contract: { key, type, meta }
+-- Server contract: { path, type, meta }
 local function resolve_proposed(run, item)
   local tool = item.type or ""
-  local key = item.key
+  local path = item.path
   local meta = item.meta or {}
 
-  if tool == "edit" or tool == "create" or tool == "delete" then
+  local function accept(extra)
+    local res = { path = path, action = "accept" }
+    if extra then for k, v in pairs(extra) do res[k] = v end end
+    M.send("run/resolve", { run = run, resolution = res })
+  end
+
+  local function reject(output)
+    M.send("run/resolve", { run = run, resolution = { path = path, action = "reject", output = output } })
+  end
+
+  if tool == "edit" or tool == "create" then
     require("rummy.diff").push({
-      key = key,
+      key = path,
       tool = tool,
       file = meta.file or "",
       patch = meta.patch,
       run = run,
     })
 
+  elseif tool == "delete" then
+    local target = meta.path or ""
+    if require("rummy.diff").is_yolo() or require("rummy.wizard").should_auto_accept(target) then
+      local abs = vim.fn.fnamemodify(target, ":p")
+      if vim.fn.filereadable(abs) == 1 then
+        vim.fn.delete(abs)
+        accept()
+        vim.schedule(function()
+          M.notify("Deleted " .. target)
+        end)
+      else
+        reject("file not found")
+      end
+      return
+    end
+    vim.schedule(function()
+      vim.ui.input({
+        prompt = M.get_model_display() .. " [delete]: " .. target .. " [Enter=allow / ESC=deny]: ",
+      }, function(input)
+        if input == nil then reject() else
+          local abs = vim.fn.fnamemodify(target, ":p")
+          if vim.fn.filereadable(abs) == 1 then
+            vim.fn.delete(abs)
+            accept()
+          else
+            reject("file not found")
+          end
+        end
+      end)
+    end)
+
+  elseif tool == "move" or tool == "copy" then
+    local from = meta.from or ""
+    local to = meta.to or ""
+    local is_move = meta.isMove
+    local label = is_move and "move" or "copy"
+
+    local function do_op()
+      local abs_from = vim.fn.fnamemodify(from, ":p")
+      local abs_to = vim.fn.fnamemodify(to, ":p")
+      if vim.fn.filereadable(abs_from) ~= 1 then
+        reject("source not found")
+        return
+      end
+      vim.fn.mkdir(vim.fn.fnamemodify(abs_to, ":h"), "p")
+      local content = vim.fn.readfile(abs_from)
+      if vim.fn.writefile(content, abs_to) ~= 0 then
+        reject("write failed")
+        return
+      end
+      if is_move then vim.fn.delete(abs_from) end
+      accept()
+      vim.schedule(function()
+        M.notify(label .. ": " .. from .. " → " .. to)
+      end)
+    end
+
+    if require("rummy.diff").is_yolo() or require("rummy.wizard").should_auto_accept(from) then
+      do_op()
+      return
+    end
+    vim.schedule(function()
+      vim.ui.input({
+        prompt = M.get_model_display() .. " [" .. label .. "]: " .. from .. " → " .. to .. " [Enter=allow / ESC=deny]: ",
+      }, function(input)
+        if input == nil then reject() else do_op() end
+      end)
+    end)
+
   elseif tool == "env" or tool == "run" then
     local command = meta.command or ""
     log(tool:upper() .. ": " .. command)
 
-    local function reject()
-      M.send("run/resolve", { run = run, resolution = { key = key, action = "reject" } })
-    end
-
     local function execute_and_confirm()
       local output = vim.fn.system(command)
       if require("rummy.diff").is_yolo() then
-        M.send("run/resolve", { run = run, resolution = { key = key, action = "accept", output = output } })
+        accept({ output = output })
         return
       end
       local preview = output:sub(1, 200)
@@ -359,7 +449,7 @@ local function resolve_proposed(run, item)
         prompt = M.get_model_display() .. " [" .. tool .. "] output: " .. preview:gsub("\n", " ") .. " [Enter=send / ESC=withhold]: ",
       }, function(confirm)
         if confirm == nil then reject() else
-          M.send("run/resolve", { run = run, resolution = { key = key, action = "accept", output = output } })
+          accept({ output = output })
         end
       end)
     end
@@ -394,12 +484,10 @@ local function resolve_proposed(run, item)
       if not choice then return end
       if choice:match("^Other") then
         vim.ui.input({ prompt = M.get_model_display() .. ": " }, function(input)
-          if input then
-            M.send("run/resolve", { run = run, resolution = { key = key, action = "accept", answer = input } })
-          end
+          if input then accept({ answer = input }) end
         end)
       else
-        M.send("run/resolve", { run = run, resolution = { key = key, action = "accept", answer = choice } })
+        accept({ answer = choice })
       end
     end)
   end

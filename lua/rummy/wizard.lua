@@ -10,29 +10,10 @@ local function wizard_send(prompt, path, buf)
   if not state or not state.model_set then return end
 
   local params = { prompt = prompt, activeFiles = { path } }
-  if state.run then
-    params.run = state.run
-  end
+  if state.run then params.run = state.run end
   local m = client.consume_selected_model()
   if m then params.model = m end
   client.send("act", params)
-
-  -- First send — capture the run ID and rename it
-  if not state.run then
-    local timer = vim.uv.new_timer()
-    local closed = false
-    timer:start(200, 200, vim.schedule_wrap(function()
-      if closed then return end
-      local run = client.get_current_run()
-      if run then
-        state.run = run
-        client.send("run/rename", { run = run, name = state.name })
-        closed = true
-        timer:stop()
-        timer:close()
-      end
-    end))
-  end
 end
 
 M.is_enchanted = function(buf)
@@ -42,10 +23,16 @@ end
 
 -- Auto-accept edits targeting an enchanted file
 M.should_auto_accept = function(file)
+  if not file or file == "" then return false end
+  local norm = file:gsub("^%./", "")
   for buf, _ in pairs(enchanted) do
     if vim.api.nvim_buf_is_valid(buf) then
       local name = client.get_relative_path(vim.api.nvim_buf_get_name(buf))
-      if name == file then return true end
+      if name == norm or name == file then return true end
+      -- Fallback: compare absolute paths
+      local abs_finding = vim.fn.fnamemodify(file, ":p")
+      local abs_buf = vim.fn.fnamemodify(vim.api.nvim_buf_get_name(buf), ":p")
+      if abs_finding == abs_buf then return true end
     end
   end
   return false
@@ -197,6 +184,14 @@ end
 
 M.summon = function()
   local buf = vim.api.nvim_get_current_buf()
+  local bufname = vim.api.nvim_buf_get_name(buf)
+
+  -- Guard: must be a real, named file buffer
+  if bufname == "" or vim.bo[buf].buftype ~= "" then
+    client.notify("Wizard requires a saved file buffer", vim.log.levels.WARN)
+    return
+  end
+
   if enchanted[buf] then
     client.notify("🧙 Already summoned on this buffer")
     return
@@ -237,10 +232,28 @@ M.summon = function()
 
   vim.ui.select(options, { prompt = "🧙 Select Model:" }, function(choice)
     if not choice then return end
-    client.set_selected_model(choice)
 
     wizard_counter = wizard_counter + 1
     local wizard_name = "wizard_" .. wizard_counter
+
+    -- Pre-create the server run so statusbar lights up immediately
+    client.set_selected_model(choice)
+    client.set_current_run(wizard_name)
+    client.mark_interacted()
+
+    local path = get_rel_path(buf)
+
+    client._startrun_callback = function(server_alias)
+      client._rename_callback = function(new_name)
+        local st = enchanted[buf]
+        if st then
+          st.run = new_name
+          vim.api.nvim_buf_call(buf, function() vim.cmd("silent write") end)
+        end
+      end
+      client.send("run/rename", { run = server_alias, name = wizard_name })
+    end
+    client.send("startRun", { model = choice, type = "act" })
 
     local group = vim.api.nvim_create_augroup("RummyWizard_" .. buf, { clear = true })
     vim.api.nvim_create_autocmd("BufWritePost", {
