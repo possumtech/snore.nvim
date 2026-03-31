@@ -1,54 +1,38 @@
 local M = {}
 local client = require("rummy.client")
 
-local enchanted = {} -- buf -> { mode = "chat"|"fim", augroup = id }
+local enchanted = {} -- buf -> { mode, augroup, name, run, model_set }
 local wizard_counter = 0
 
--- Send an act through the model selection gate
-local function wizard_send(prompt, path)
-  local run = client.get_current_run()
-  local model = client.consume_selected_model()
+-- Send an act for this wizard's run
+local function wizard_send(prompt, path, buf)
+  local state = enchanted[buf]
+  if not state or not state.model_set then return end
 
-  local function do_send()
-    local params = { prompt = prompt, activeFiles = { path } }
-    params.run = client.get_current_run()
-    local m = client.consume_selected_model()
-    if m then params.model = m end
-    client.send("act", params)
+  local params = { prompt = prompt, activeFiles = { path } }
+  if state.run then
+    params.run = state.run
   end
+  local m = client.consume_selected_model()
+  if m then params.model = m end
+  client.send("act", params)
 
-  if run and not model then
-    do_send()
-    return
+  -- First send — capture the run ID and rename it
+  if not state.run then
+    local timer = vim.uv.new_timer()
+    local closed = false
+    timer:start(200, 200, vim.schedule_wrap(function()
+      if closed then return end
+      local run = client.get_current_run()
+      if run then
+        state.run = run
+        client.send("run/rename", { run = run, name = state.name })
+        closed = true
+        timer:stop()
+        timer:close()
+      end
+    end))
   end
-
-  -- No run — need model selection first
-  local models = client.get_available_models()
-  if #models == 0 then
-    client.send("getModels", {})
-    vim.wait(3000, function() return #client.get_available_models() > 0 end, 50)
-    models = client.get_available_models()
-  end
-  if #models == 0 then
-    client.notify("No models available. Try RummyInit first.", vim.log.levels.WARN)
-    return
-  end
-
-  if model then
-    client.set_selected_model(model)
-    do_send()
-    return
-  end
-
-  local options = {}
-  for _, m in ipairs(models) do
-    table.insert(options, m.display or m.alias or m.actual)
-  end
-  vim.ui.select(options, { prompt = "🧙 Select Model:" }, function(choice)
-    if not choice then return end
-    client.set_selected_model(choice)
-    do_send()
-  end)
 end
 
 M.is_enchanted = function(buf)
@@ -107,23 +91,19 @@ local function handle_chat(buf)
   if not last_user_line and chat_topic and chat_topic ~= "" then
     vim.api.nvim_buf_set_lines(buf, chat_line, #lines, false, { ">> " .. chat_topic })
     vim.api.nvim_buf_call(buf, function() vim.cmd("silent write") end)
-    -- Re-read after write
     local prompt = string.format(
       'The file %s is a conversation document. The first line is :AI/chat. '
       .. 'User messages are prefixed with ">> ". '
       .. 'Respond to the user\'s message by appending your reply to the end of the file using <edit>. '
-      .. 'Do not prefix your response with ">> " — only user messages use that prefix. '
       .. 'Keep your response natural and conversational.',
       path
     )
-    wizard_send(prompt, path)
+    wizard_send(prompt, path, buf)
     return
   end
 
-  -- Subsequent turns: check if last >> line has content after it
-  -- If the last non-empty line is a >> line, the user just typed — fire
+  -- Subsequent turns: fire if the last >> line has no model content after it
   if last_user_line then
-    -- Check if there's model content after the last >> line
     local has_model_response_after = false
     for i = last_user_line + 1, #lines do
       if lines[i] ~= "" and not lines[i]:match("^>> ") then
@@ -131,16 +111,14 @@ local function handle_chat(buf)
         break
       end
     end
-    -- Only fire if the user's >> line is the last substantive content
     if not has_model_response_after then
       local prompt = string.format(
         'The file %s is an ongoing conversation document. '
         .. 'User messages are prefixed with ">> ". '
-        .. 'Respond to the user\'s most recent message by appending your reply to the end of the file using <edit>. '
-        .. 'Do not prefix your response with ">> ".',
+        .. 'Respond to the user\'s most recent message by appending your reply to the end of the file using <edit>.',
         path
       )
-      wizard_send(prompt, path)
+      wizard_send(prompt, path, buf)
     end
   end
 end
@@ -172,13 +150,13 @@ local function handle_fim(buf)
           path, hint, i, hint
         )
       end
-      wizard_send(prompt, path)
+      wizard_send(prompt, path, buf)
       return -- one marker per save
     end
   end
 end
 
--- ── Post-edit hook: inject >> after model response ────────────────────
+-- ── Post-edit hook: inject >> after model response ──────────────────
 
 M.on_edit_accepted = function(file)
   for buf, state in pairs(enchanted) do
@@ -187,14 +165,12 @@ M.on_edit_accepted = function(file)
     if name ~= file then goto continue end
 
     if state.mode == "chat" then
-      -- Reload buffer from disk, append >> prompt
       vim.api.nvim_buf_call(buf, function()
         vim.cmd("edit!")
         local last = vim.api.nvim_buf_line_count(buf)
         vim.api.nvim_buf_set_lines(buf, last, last, false, { "", ">> " })
         local new_last = vim.api.nvim_buf_line_count(buf)
         vim.api.nvim_win_set_cursor(0, { new_last, 3 })
-        -- Don't auto-save — user types next, then saves
       end)
 
       -- Wizard toast
@@ -235,39 +211,67 @@ M.summon = function()
   end
 
   if not mode then
-    -- Check for - [ ] tasks
     for _, line in ipairs(lines) do
       if line:match("^%s*%- %[ %]") then mode = "fim"; break end
     end
   end
 
-  if not mode then mode = "fim" end -- default: scan for markers on save
+  if not mode then mode = "fim" end
 
-  local group = vim.api.nvim_create_augroup("RummyWizard_" .. buf, { clear = true })
-  vim.api.nvim_create_autocmd("BufWritePost", {
-    group = group,
-    buffer = buf,
-    callback = function()
-      -- Re-scan for mode each save (chat line might be added later)
-      local current_lines = buf_lines(buf)
-      local has_chat = false
-      local has_fim = false
-      for _, line in ipairs(current_lines) do
-        if line:match("^:AI/chat") then has_chat = true; break end
-        if line:match(":AI%[") then has_fim = true end
-      end
+  -- Fetch models and present picker immediately
+  local models = client.get_available_models()
+  if #models == 0 then
+    client.send("getModels", {})
+    vim.wait(3000, function() return #client.get_available_models() > 0 end, 50)
+    models = client.get_available_models()
+  end
+  if #models == 0 then
+    client.notify("No models available. Try RummyInit first.", vim.log.levels.WARN)
+    return
+  end
 
-      if has_chat then
-        handle_chat(buf)
-      elseif has_fim then
-        handle_fim(buf)
-      end
-    end,
-  })
+  local options = {}
+  for _, m in ipairs(models) do
+    table.insert(options, m.display or m.alias or m.actual)
+  end
 
-  enchanted[buf] = { mode = mode, augroup = group }
-  client.notify("🧙 Wizard summoned (" .. mode .. ")")
-  vim.cmd("redrawstatus")
+  vim.ui.select(options, { prompt = "🧙 Select Model:" }, function(choice)
+    if not choice then return end
+    client.set_selected_model(choice)
+
+    wizard_counter = wizard_counter + 1
+    local wizard_name = "wizard_" .. wizard_counter
+
+    local group = vim.api.nvim_create_augroup("RummyWizard_" .. buf, { clear = true })
+    vim.api.nvim_create_autocmd("BufWritePost", {
+      group = group,
+      buffer = buf,
+      callback = function()
+        local current_lines = buf_lines(buf)
+        local has_chat = false
+        local has_fim = false
+        for _, line in ipairs(current_lines) do
+          if line:match("^:AI/chat") then has_chat = true; break end
+          if line:match(":AI%[") then has_fim = true end
+        end
+
+        if has_chat then
+          handle_chat(buf)
+        elseif has_fim then
+          handle_fim(buf)
+        end
+      end,
+    })
+
+    enchanted[buf] = {
+      mode = mode,
+      augroup = group,
+      name = wizard_name,
+      model_set = true,
+    }
+    client.notify("🧙 Wizard summoned")
+    vim.cmd("redrawstatus")
+  end)
 end
 
 M.dismiss = function()

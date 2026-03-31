@@ -7,6 +7,7 @@
 * Built in coordination with the Rummy service — expect the server API to evolve
 * Robust unit, integration, and e2e testing (no mocking on e2e)
 * `demo.sh` for isolated testing outside user's nvim ecosystem
+:AI[]
 
 ## Progress
 

@@ -4,9 +4,11 @@ local statusline = require("rummy.statusline")
 
 local sent = {}
 local originals = {}
+local selected_model = nil
 
 local function install_mocks()
   sent = {}
+  selected_model = nil
   originals.send = client.send
   client.send = function(method, params)
     table.insert(sent, { method = method, params = params })
@@ -19,6 +21,23 @@ local function install_mocks()
   client.notify = function() end
   originals.has_interacted = client.has_interacted
   client.has_interacted = function() return false end
+  originals.get_available_models = client.get_available_models
+  client.get_available_models = function()
+    return { { display = "test-model", alias = "test", actual = "test-model-v1" } }
+  end
+  originals.set_selected_model = client.set_selected_model
+  client.set_selected_model = function(m) selected_model = m end
+  originals.consume_selected_model = client.consume_selected_model
+  client.consume_selected_model = function()
+    local m = selected_model
+    selected_model = nil
+    return m
+  end
+  -- Auto-pick first option in vim.ui.select
+  originals.ui_select = vim.ui.select
+  vim.ui.select = function(items, opts, on_choice)
+    if items and #items > 0 then on_choice(items[1]) end
+  end
 end
 
 local function restore_mocks()
@@ -27,6 +46,10 @@ local function restore_mocks()
   client.get_relative_path = originals.get_relative_path
   client.notify = originals.notify
   client.has_interacted = originals.has_interacted
+  client.get_available_models = originals.get_available_models
+  client.set_selected_model = originals.set_selected_model
+  client.consume_selected_model = originals.consume_selected_model
+  vim.ui.select = originals.ui_select
   originals = {}
 end
 
@@ -47,7 +70,6 @@ describe("rummy.wizard", function()
   end)
 
   after_each(function()
-    -- Dismiss any active wizard
     pcall(wizard.dismiss)
     restore_mocks()
   end)
@@ -85,6 +107,20 @@ describe("rummy.wizard", function()
       os.remove(path)
       vim.api.nvim_buf_delete(buf, { force = true })
     end)
+
+    it("prompts for model selection at summon time", function()
+      local buf, path = write_tmp({ ":AI/chat hello" })
+      local picked = false
+      vim.ui.select = function(items, opts, on_choice)
+        picked = true
+        assert.is_not_nil(opts.prompt:match("Select Model"))
+        on_choice(items[1])
+      end
+      wizard.summon()
+      assert.is_true(picked, "Expected model picker at summon time")
+      os.remove(path)
+      vim.api.nvim_buf_delete(buf, { force = true })
+    end)
   end)
 
   describe("chat mode", function()
@@ -95,14 +131,12 @@ describe("rummy.wizard", function()
       vim.wait(100)
 
       local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
-      -- Should have >> prepended to topic
       local found_user_line = false
       for _, l in ipairs(lines) do
         if l:match("^>> about mudkips") then found_user_line = true end
       end
       assert.is_true(found_user_line, "Expected >> about mudkips in buffer")
 
-      -- Should have sent act
       assert.is_not_nil(last_sent())
       assert.are.equals("act", last_sent().method)
 
@@ -110,7 +144,7 @@ describe("rummy.wizard", function()
       vim.api.nvim_buf_delete(buf, { force = true })
     end)
 
-    it("does not fire when model response exists after >> line", function()
+    it("fires when >> is the last substantive line", function()
       local buf, path = write_tmp({
         ":AI/chat",
         ">> what are mudkips?",
@@ -119,11 +153,10 @@ describe("rummy.wizard", function()
         ">> ",
       })
       wizard.summon()
-      sent = {} -- clear any summon noise
+      sent = {}
       vim.cmd("silent write")
       vim.wait(100)
 
-      -- Should fire because >> is the last substantive line
       assert.is_not_nil(last_sent())
       assert.are.equals("act", last_sent().method)
 
@@ -138,11 +171,10 @@ describe("rummy.wizard", function()
         "Hi there!",
       })
       wizard.summon()
-      sent = {} -- clear
+      sent = {}
       vim.cmd("silent write")
       vim.wait(100)
 
-      -- Should NOT fire — model already responded
       assert.are.equals(0, #sent)
 
       os.remove(path)
