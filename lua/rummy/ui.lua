@@ -413,10 +413,21 @@ M.render_run_detail = function(detail)
     emit("")
     for _, h in ipairs(ctx.history) do
       local scheme = h.scheme or "?"
-      local path = h.path or ""
       local status = h.status or ""
-      -- ───── individual tool entry (level 4, collapsed)
-      emit("───── " .. scheme .. ": " .. path .. " (" .. status .. ") ─────")
+      local turn = h.turn or ""
+
+      -- Build a readable one-line header
+      local title = scheme
+      if turn ~= "" then title = title .. " [" .. tostring(turn) .. "]" end
+      if status ~= "" and status ~= "info" then title = title .. " (" .. status .. ")" end
+
+      -- Preview: first 80 chars of value for the fold line
+      local preview = ""
+      if not is_empty(h.value) then
+        preview = " — " .. tostring(h.value):gsub("\n", " "):sub(1, 80)
+      end
+
+      emit("───── " .. title .. preview .. " ─────")
       emit("")
       if not is_empty(h.value) then
         emit(h.value)
