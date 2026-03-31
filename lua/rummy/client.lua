@@ -176,7 +176,7 @@ vim.api.nvim_create_autocmd("BufEnter", {
     if not stat or stat.type ~= "file" then return end
     local hud = require("rummy.hud")
     if not hud.get_buffer_visibility() then
-      M.send("fileStatus", { path = M.get_relative_path(name) })
+      M.send("fileStatus", { pattern = M.get_relative_path(name) })
     end
   end,
 })
