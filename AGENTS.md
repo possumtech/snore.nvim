@@ -1,59 +1,99 @@
-#\a Rummy.nvim — Project Scratchpad
+# Rummy.nvim — Agent Scratchpad
 
 ## Principles
 
 * Lean Neovim client — all AI logic lives server-side (Rummy service, default port 3044)
+* Single source of truth — the server owns runs, state, and naming. The client renders what it's told.
+* One renderer, one data shape — the modal renders exclusively from `getRun` responses
 * Polite keybindings — never imposed, only on explicit `apply_default_keymaps()`
-* Built in coordination with the Rummy service — expect the server API to evolve
-* Robust unit, integration, and e2e testing (no mocking on e2e)
-* `demo.sh` for isolated testing outside user's nvim ecosystem
-:AI[]
 
-## Progress
+## Architecture TODO
 
-### Implemented
+Priority order. Each item is a discrete, shippable change.
 
-- [x] Core interaction: Ask, Act, Run with visual selection, range, modifiers (reset/noContext/fork)
-- [x] AI metacommand with prefix shorthands (`?`, `:`, `!`) and `/` subcommand routing
-- [x] History modal with markdown rendering, atomic turn replacement, folding
-- [x] Run management: rename (server RPC), list/switch (server RPC)
-- [x] Context visibility: active, readOnly, ignore, drop (per file/pattern)
-- [x] Persona selection from `~/.rummy/personas/*.md`
-- [x] Model list caching from INIT and GETMODELS responses
-- [x] Model picker (`RummyModel` / `AI/model`) with optional direct name arg
-- [x] Model selection creates new run: stored choice consumed on next ask/act as `model` + `reset=true`
-- [x] Background process isolation (headless nvim + WebSocket bridge)
-- [x] `RummyClear` resets the modal
-- [x] All AI/ subcommand routes explicitly mapped
-- [x] `RummyTest` redesigned: set command with args, run without args, prompt before send
-- [x] `RummyTestAuto` added: auto-run + auto-send results
-- [x] RPC logging: client.lua → `/tmp/rummy_client.log`, background_client.lua → `/tmp/rummy_background.log`
-- [x] `demo.sh` wipes logs on start for clean runs
-- [x] `user_prompt` handler works: `vim.ui.input` → sends `run/step/response` back
-- [x] `run/progress` handler works: echoes model + status to cmdline
-- [x] Finding resolution protocol: `editor/diff` → `diff.push` → vim diff split → `run/resolve`
-- [x] `patch.lua`: udiff parser and applicator
-- [x] Yolo mode: `RummyYolo` / `AI/yolo` toggles auto-accept
-- [x] `RummyStop` / `AI/abort` → aborts pending diffs and stops background process (client-side only)
-- [x] `RummyDiscover` / `AI/discover` → fetches and logs server capabilities
-- [x] Act response handling: detects `status: "proposed"` with findings count
-- [x] Server-owned temperature via `setTemperature`/`getTemperature` RPCs
-- [x] Server-owned skills via `getSkills` RPC; `skill/add` sends only `name`
-- [x] Server-owned run naming via `run/rename` and `getRuns` RPCs
-- [x] Cumulative usage: server sends totals in `turn.usage`, client reads directly (no accumulation)
-- [x] BTW feature: `:AI... message` sends `run/inject { run, message }`
-- [x] `editor/diff` payloads confirmed: `{ findingId, type, file, patch, error, warning, run }`
+### 1. Extract `resolve_proposed` into its own module
 
-### FIXME
+`client.lua` is a monolith. The `resolve_proposed` function handles write, create, delete, move, copy, env, run, ask_user — each with its own confirmation flow. Multiple concurrent `vim.ui.select`/`vim.ui.input` calls from rapid proposed items is undefined behavior in Neovim.
 
-- [ ] **FIXME: `patch` format varies by type.** `type: "create"` sends full file content. `type: "edit"` sends SEARCH/REPLACE block (not standard udiff). `diff.lua` currently assumes udiff for everything — needs to handle create (write content directly) and edit (parse SEARCH/REPLACE or udiff) separately.
-- [ ] **FIXME: Context commands are fire-and-forget.** No confirmation feedback from server.
-- [ ] **FIXME: 2 pre-existing visual_protocol_spec.lua test failures** (Run mode selection capture returns nil).
-- [x] ~~**FIXME: Phantom RPCs.**~~ `clear` and `stop` are client-side only — no RPC sent. `RummyClear` deletes the current run's label and resets the modal. `RummyStop` kills the background process.
-- [x] ~~**FIXME: Turn fields not rendered.**~~ `errors`, `warnings`, `infos`, `assistant.todo`, `assistant.known`, `assistant.unknown` are rendered inside the PACKETS section of each turn.
-- [x] ~~**FIXME: `temperature` param.**~~ Temperature is now server-owned via `setTemperature`/`getTemperature` RPCs.
+- [ ] New `lua/rummy/resolve.lua` module
+- [ ] Move all tool-type handlers (write, create, delete, move, copy, env, run, ask_user) out of client.lua
+- [ ] Add a prompt queue so confirmations serialize instead of stacking
+- [ ] Wizard and yolo auto-accept checks stay in the resolver, not client.lua
 
-### Decided Against
+### 2. Scope wizard callback state
+
+The wizard's `startRun` → `rename` → first save chain uses `client._startrun_callback` and `client._rename_callback` — module-level mutable fields. Two concurrent wizards clobber each other.
+
+- [ ] Move callback state into the wizard's `enchanted[buf]` table
+- [ ] Use a per-wizard response handler pattern instead of global client fields
+- [ ] Consider: should the wizard use `run/inject` for subsequent turns instead of `act` with a run alias?
+
+### 3. Split client.lua
+
+Current client.lua handles transport, state, dispatch, and coordination. Split into:
+
+- [ ] `transport.lua` — send/receive, background job lifecycle, JSON-RPC framing
+- [ ] `state.lua` — run state, model state, telemetry, context tracking
+- [ ] `dispatch.lua` — response/notification routing
+- [ ] `client.lua` — thin facade re-exporting the public API
+
+### 4. Test overhaul
+
+Tests reference `render_run_state` through a compat shim. They test "doesn't crash" but not "renders the right content." Wizard tests mock everything including `vim.ui.select`.
+
+- [ ] Update UI tests to use `render_run_detail` directly with `getRun` response shape
+- [ ] Add assertions for actual rendered content, not just absence of errors
+- [ ] Test the resolve prompt queue (once extracted)
+- [ ] Remove the `render_run_state` compat shim after tests are migrated
+
+### 5. Modal live-view vs inspector mode
+
+The modal is both a live run viewer (polls `getRun` on every `run/state`) and an on-demand inspector (via `getRuns` picker). These are different UX modes sharing one buffer.
+
+- [ ] Consider: throttle `getRun` polls during active runs (every N seconds, not every notification)
+- [ ] Consider: visual indicator of whether the modal is showing live data or a historical snapshot
+
+## Server Contract
+
+### RPC Methods (from discover)
+
+**Session**: `init`, `ping`, `discover`
+**Models**: `getModels`, `getModelInfo`
+**Files**: `getFiles`, `fileStatus` (`{ pattern }` → `[{ path, state, turn }]`), `activate`, `readOnly`, `ignore`, `drop`
+**Runs**: `startRun`, `ask`, `act`, `run/resolve`, `run/abort`, `run/rename`, `run/inject`, `getRuns`, `getRun`
+**Config**: `systemPrompt`, `persona`, `skill/add`, `skill/remove`, `getSkills`, `setTemperature`, `getTemperature`, `setContextLimit`, `getContext`
+
+### Notifications (server → client)
+
+- `run/progress` — `{ run, turn, status, model? }` — lightweight status updates
+- `run/state` — `{ run, turn, status, summary, history[], unknowns[], proposed[], telemetry }` — full turn snapshot
+- `ui/render` — `{ text, append }` — direct buffer content
+- `ui/notify` — `{ text, level }` — vim.notify passthrough
+
+### Proposed item types
+
+- `write` — file edit/create with patch (routes to diff.lua)
+- `create` — new file with full content (routes to diff.lua)
+- `delete` — file deletion (`meta.path`)
+- `move` — file move (`meta.from`, `meta.to`, `meta.isMove=true`)
+- `copy` — file copy (`meta.from`, `meta.to`, `meta.isMove=false`)
+- `env` / `run` — shell command execution (`meta.command`)
+- `ask_user` — model asks user a question (`meta.question`, `meta.options[]`)
+
+### Resolution contract
+
+`run/resolve { run, resolution: { path, action: "accept"|"reject", output? } }`
+
+### File states
+
+Server returns `state` field: `full` (editable) or `symbols` (read-only). Client maps: `full` → `active`, `symbols` → `read_only`.
+
+### Run status state machine
+
+`queued` → `running` → `proposed` | `completed` | `failed` | `aborted`
+`proposed` → `running` | `completed` | `aborted`
+
+## Decided Against
 
 - ~~RummyRalph / AI/ralph~~ — removed
 - ~~RummyNextTask / AI/next_task~~ — removed
@@ -62,7 +102,9 @@
 - ~~RummyTree / RummyFullTree~~ — replaced by RummyTest / RummyTestAuto
 - ~~context.lua module~~ — dead code, commands.lua sends RPC directly
 - ~~diff/accept, diff/reject RPCs~~ — replaced by `run/resolve` and `run/abort`
+- ~~Client-side temperature/model storage~~ — server-owned via RPCs
 
-### Open Questions
+## Known Server Issues
 
-- None currently tracked
+- `getRun` returns `turn: null` — `runs.next_turn` not being incremented. History entries have correct per-entry turn values.
+- `getRuns` scoped by `session_id` — runs from previous connections invisible. Should scope by `project_id`.
