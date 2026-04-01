@@ -25,14 +25,14 @@ Priority order. Each item is a discrete, shippable change.
 - [x] Eliminated all global callback fields (`_startrun_callback`, `_rename_callback`, `_context_callback`)
 - [x] `context_up`/`context_down` also converted to per-request callbacks
 
-### 3. Split client.lua
+### 3. ~~Split client.lua~~ DONE
 
-Current client.lua handles transport, state, dispatch, and coordination. Split into:
-
-- [ ] `transport.lua` — send/receive, background job lifecycle, JSON-RPC framing
-- [ ] `state.lua` — run state, model state, telemetry, context tracking
-- [ ] `dispatch.lua` — response/notification routing
-- [ ] `client.lua` — thin facade re-exporting the public API
+- [x] `state.lua` — pure state container, getters/setters, no side effects (95 lines)
+- [x] `dispatch.lua` — all response/notification handlers, updates state, triggers UI (230 lines)
+- [x] `transport.lua` — normalize, log, background job, send/flush/init/stop (145 lines)
+- [x] `client.lua` — thin facade re-exporting public API, autocmds, actions (130 lines)
+- [x] `query_skills` converted from global `_skill_callback` to per-request callback
+- [x] All tests pass
 
 ### 4. Test overhaul
 
