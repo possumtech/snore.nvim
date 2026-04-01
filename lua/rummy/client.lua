@@ -546,6 +546,17 @@ local function handle_run_state(params)
     safe_echo(M.get_model_display() .. ": " .. run_status_text)
   end
 
+  -- Toast update entries
+  local history = params.history or {}
+  for _, item in ipairs(history) do
+    if type(item) == "table" then
+      local tool = item.tool or (item.path and item.path:match("^(.-)://")) or ""
+      if tool == "update" and item.value and item.value ~= "" then
+        hud.show("󱎘 " .. item.value)
+      end
+    end
+  end
+
   -- Process proposed items
   local proposed = params.proposed or {}
   for _, item in ipairs(proposed) do
@@ -554,6 +565,10 @@ local function handle_run_state(params)
 end
 
 local function handle_run_progress(params)
+  if params.run then
+    if params.run ~= current_run then M.reset_run_stats() end
+    current_run = params.run
+  end
   local model_info = (type(params.model) == "table") and params.model or {}
   local display = model_info.alias or model_info.actual
   if display and display ~= "" then

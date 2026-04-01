@@ -87,13 +87,13 @@ local function format_model_tokens(n)
   return tostring(n)
 end
 
-M.format_model_option = function(idx, m)
+M.format_model_option = function(_, m)
   local name = m.display or m.alias or m.actual
   local ctx = format_model_tokens(m.context_length)
   if ctx then
-    return string.format("%d. %s (%s)", idx, name, ctx)
+    return name .. " (" .. ctx .. ")"
   end
-  return string.format("%d. %s", idx, name)
+  return name
 end
 
 M.pick_model_then = function(callback)

@@ -79,6 +79,7 @@ M.render_run_detail = function(detail)
 
   local lines = {}
   local open_ranges = {}
+  local hl_ranges = {} -- { start, count, group }
 
   local function emit(text)
     for _, l in ipairs(vim.split(tostring(text), "\n")) do
@@ -86,26 +87,40 @@ M.render_run_detail = function(detail)
     end
   end
 
+  local function section_start() return #lines end
+  local function section_end(start, group)
+    if #lines > start then
+      table.insert(hl_ranges, { start = start, count = #lines - start, group = group })
+    end
+  end
+
   -- ── run header (level 1)
+  local hdr_start = section_start()
   emit("── " .. tostring(detail.run) .. " → Turn " .. tostring(detail.turn or "?") .. ": " .. tostring(detail.status or "?") .. " ──")
   emit("")
+  section_end(hdr_start, "RummyRunHeader")
 
   -- last_user_prompt (inline, expanded)
   local prompt_start = #lines
   if not is_empty(detail.last_user_prompt) then
+    local ps = section_start()
     emit(detail.last_user_prompt)
     emit("")
+    section_end(ps, "RummyBlock_PROMPT")
   end
 
   -- last_summary (inline, expanded)
   if not is_empty(detail.last_summary) then
+    local ss = section_start()
     emit(detail.last_summary)
     emit("")
+    section_end(ss, "RummyBlock_SUMMARY")
   end
   table.insert(open_ranges, { prompt_start + 1, #lines })
 
   -- ─── context (level 2, collapsed)
   local ctx = detail.context or {}
+  local ctx_start = section_start()
 
   emit("─── context ───")
   emit("")
@@ -179,9 +194,19 @@ M.render_run_detail = function(detail)
     table.insert(open_ranges, { hist_start + 1, #lines })
   end
 
+  section_end(ctx_start, "RummyBlock_CONTEXT")
+
   -- Write
   vim.api.nvim_set_option_value("modifiable", true, { buf = buf })
   vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+
+  -- Apply highlights
+  for _, r in ipairs(hl_ranges) do
+    for i = 0, r.count - 1 do
+      vim.api.nvim_buf_set_extmark(buf, ns_id, r.start + i, 0, { line_hl_group = r.group })
+    end
+  end
+
   vim.api.nvim_set_option_value("modifiable", false, { buf = buf })
 
   -- Open modal if not visible
@@ -252,12 +277,12 @@ end
 
 -- ── State updates (no buffer writes) ────────────────────────────────
 
--- Called on run/state notifications. Updates in-memory state only.
--- If the modal is showing this run, re-fetches getRun for authoritative data.
+-- Called on run/state notifications and RPC responses.
+-- Tracks the active run. If the modal is open, re-fetches getRun for authoritative data.
 M.on_run_state = function(run_id, state)
   if is_empty(state) then return end
-  -- If the modal is open and showing this run, refresh it
-  if active_run_id == run_id and win_id and vim.api.nvim_win_is_valid(win_id) then
+  active_run_id = run_id
+  if win_id and vim.api.nvim_win_is_valid(win_id) then
     client.send("getRun", { run = run_id })
   end
 end
@@ -304,6 +329,12 @@ M.toggle = function()
   vim.api.nvim_set_option_value("conceallevel", 2, { win = win_id })
   vim.api.nvim_set_option_value("wrap", true, { win = win_id })
   vim.api.nvim_set_option_value("scrolloff", 3, { win = win_id })
+
+  -- Fetch current run if the buffer is empty
+  local run = client.get_current_run()
+  if run then
+    client.send("getRun", { run = run })
+  end
 end
 
 M.render = function(text, append)
