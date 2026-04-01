@@ -11,14 +11,11 @@
 
 Priority order. Each item is a discrete, shippable change.
 
-### 1. Extract `resolve_proposed` into its own module
+### 1. ~~Extract `resolve_proposed` into its own module~~ DONE
 
-`client.lua` is a monolith. The `resolve_proposed` function handles write, create, delete, move, copy, env, run, ask_user — each with its own confirmation flow. Multiple concurrent `vim.ui.select`/`vim.ui.input` calls from rapid proposed items is undefined behavior in Neovim.
-
-- [ ] New `lua/rummy/resolve.lua` module
-- [ ] Move all tool-type handlers (write, create, delete, move, copy, env, run, ask_user) out of client.lua
-- [ ] Add a prompt queue so confirmations serialize instead of stacking
-- [ ] Wizard and yolo auto-accept checks stay in the resolver, not client.lua
+- [x] New `lua/rummy/resolve.lua` module
+- [x] All tool-type handlers extracted with serialized prompt queue
+- [x] `resolve.abort()` wired into RummyStop and RummyClear
 
 ### 2. Scope wizard callback state
 
