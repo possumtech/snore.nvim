@@ -41,6 +41,7 @@ local function build_request_params(opts)
     params.model = model
   end
 
+  params.projectBufferFiles = client.get_project_buffer_files()
 
   return params
 end

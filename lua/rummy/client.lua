@@ -315,15 +315,19 @@ local function handle_response(payload)
     end)
   elseif method == "FILESTATUS" then
     vim.schedule(function()
-      local vis = result.fidelity
-      if vis then
-        local path = result.path
-        local hud = require("rummy.hud")
-        for _, buf in ipairs(vim.api.nvim_list_bufs()) do
-          if vim.api.nvim_buf_is_loaded(buf) then
-            local name = M.get_relative_path(vim.api.nvim_buf_get_name(buf))
-            if name == path then
-              hud.mark_buffer(vis, buf)
+      if type(result) ~= "table" then return end
+      local state_map = { full = "active", symbols = "read_only" }
+      local hud = require("rummy.hud")
+      for _, entry in ipairs(result) do
+        local vis = state_map[entry.state]
+        if vis then
+          local path = entry.path
+          for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+            if vim.api.nvim_buf_is_loaded(buf) then
+              local name = M.get_relative_path(vim.api.nvim_buf_get_name(buf))
+              if name == path then
+                hud.mark_buffer(vis, buf)
+              end
             end
           end
         end
@@ -497,10 +501,10 @@ local function resolve_proposed(run, item)
       if not choice then return end
       if choice:match("^Other") then
         vim.ui.input({ prompt = M.get_model_display() .. ": " }, function(input)
-          if input then accept({ answer = input }) end
+          if input then accept({ output = input }) end
         end)
       else
-        accept({ answer = choice })
+        accept({ output = choice })
       end
     end)
   end

@@ -9,7 +9,7 @@ local function wizard_send(prompt, path, buf)
   local state = enchanted[buf]
   if not state or not state.model_set then return end
 
-  local params = { prompt = prompt, activeFiles = { path } }
+  local params = { prompt = prompt, projectBufferFiles = { path } }
   if state.run then params.run = state.run end
   local m = client.consume_selected_model()
   if m then params.model = m end

@@ -350,11 +350,11 @@ M.render = function(text, append)
 end
 
 M.ask = function(prompt)
-  client.send_async("ask", { prompt = prompt, activeFiles = {} })
+  client.send_async("ask", { prompt = prompt, projectBufferFiles = {} })
   if not (win_id and vim.api.nvim_win_is_valid(win_id)) then M.toggle() end
 end
 M.act = function(prompt)
-  client.send_async("act", { prompt = prompt, activeFiles = {} })
+  client.send_async("act", { prompt = prompt, projectBufferFiles = {} })
   if not (win_id and vim.api.nvim_win_is_valid(win_id)) then M.toggle() end
 end
 M.run = function(cmd) client.send_async("run", { cmd = cmd }) end
