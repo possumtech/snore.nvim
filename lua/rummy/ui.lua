@@ -243,14 +243,32 @@ end
 
 -- ── State updates (no buffer writes) ────────────────────────────────
 
+local refresh_timer = nil
+local REFRESH_DEBOUNCE_MS = 500
+
 -- Called on run/state notifications and RPC responses.
--- Tracks the active run. If the modal is open, re-fetches getRun for authoritative data.
+-- Tracks the active run. If the modal is open, debounces a getRun fetch.
 M.on_run_state = function(run_id, state)
   if is_empty(state) then return end
   active_run_id = run_id
-  if win_id and vim.api.nvim_win_is_valid(win_id) then
-    client.send("getRun", { run = run_id })
+  if not win_id or not vim.api.nvim_win_is_valid(win_id) then return end
+
+  -- Debounce: cancel pending fetch, schedule a new one
+  if refresh_timer then
+    refresh_timer:stop()
+    refresh_timer:close()
   end
+  refresh_timer = vim.uv.new_timer()
+  refresh_timer:start(REFRESH_DEBOUNCE_MS, 0, vim.schedule_wrap(function()
+    if refresh_timer then
+      refresh_timer:stop()
+      refresh_timer:close()
+      refresh_timer = nil
+    end
+    if win_id and vim.api.nvim_win_is_valid(win_id) and active_run_id then
+      client.send("getRun", { run = active_run_id })
+    end
+  end))
 end
 
 M.update_title = function()

@@ -44,12 +44,11 @@ Priority order. Each item is a discrete, shippable change.
 - [x] Removed `render_run_state` compat shim — zero callers remain
 - [x] 14 test files, 117 tests, 0 failures
 
-### 5. Modal live-view vs inspector mode
+### 5. ~~Modal live-view throttling~~ DONE
 
-The modal is both a live run viewer (polls `getRun` on every `run/state`) and an on-demand inspector (via `getRuns` picker). These are different UX modes sharing one buffer.
-
-- [ ] Consider: throttle `getRun` polls during active runs (every N seconds, not every notification)
-- [ ] Consider: visual indicator of whether the modal is showing live data or a historical snapshot
+- [x] `on_run_state` debounces `getRun` fetches at 500ms — rapid notifications coalesce into one fetch
+- [x] Explicit toggle open fetches immediately (no debounce on user action)
+- [x] Timer properly cleaned up on each new notification and on fire
 
 ## Server Contract
 
