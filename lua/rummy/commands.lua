@@ -447,18 +447,27 @@ M.setup = function()
   end, { nargs = "?" })
 
   -- Session Management (client-side only — no phantom RPCs)
+  vim.api.nvim_create_user_command("RummyStop", function()
+    local client = require("rummy.client")
+    local run = client.get_current_run()
+    if run then
+      client.send("run/abort", { run = run })
+    end
+    require("rummy.diff").abort()
+    client.notify("Stopped", vim.log.levels.INFO)
+  end, {})
+
   vim.api.nvim_create_user_command("RummyClear", function()
     local client = require("rummy.client")
+    local run = client.get_current_run()
+    if run then
+      client.send("run/abort", { run = run })
+    end
+    require("rummy.diff").abort()
     client.set_current_run(nil)
     client.reset_run_stats()
     require("rummy.ui").setup()
-    require("rummy.client").notify("Session cleared", vim.log.levels.INFO)
-  end, {})
-
-  vim.api.nvim_create_user_command("RummyStop", function()
-    require("rummy.diff").abort()
-    require("rummy.client").stop()
-    require("rummy.client").notify("Stopped", vim.log.levels.INFO)
+    client.notify("Run cleared", vim.log.levels.INFO)
   end, {})
 
   -- Arrow controls: server owns state, we just send RPCs

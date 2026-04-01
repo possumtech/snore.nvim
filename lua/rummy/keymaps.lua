@@ -20,8 +20,8 @@ M.setup = function()
   map_if_empty("n", "<leader>ad", ":AI??? ", "Rummy: Dumb/No Context")
   map_if_empty("n", "<leader>ab", ":AI... ", "Rummy: BTW Inject")
 
-  map_if_empty("n", "<leader>aX", ":AI/clear<CR>", "Rummy: Clear Session")
-  map_if_empty("n", "<leader>ax", ":AI/stop<CR>", "Rummy: Stop Generation")
+  map_if_empty("n", "<leader>ax", ":AI/stop<CR>", "Rummy: Stop Run")
+  map_if_empty("n", "<leader>aX", ":AI/clear<CR>", "Rummy: Abort & Clear Run")
   map_if_empty("n", "<leader>ap", ":RummyPersona<CR>", "Rummy: Select Persona")
   map_if_empty("n", "<leader>am", ":RummyModel<CR>", "Rummy: Select Model")
 
