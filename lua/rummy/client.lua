@@ -83,35 +83,28 @@ M.get_context_max = function() return context_max end
 
 M.context_down = function()
   if not context_effective then
-    -- Need to fetch current value first
-    M._context_callback = function(result)
+    M.send("getContext", { model = model_display }, false, function(result)
       context_effective = result.effective
       if context_effective then
-        local new_limit = math.floor(context_effective * 0.9)
-        M.send("setContextLimit", { limit = new_limit })
+        M.send("setContextLimit", { limit = math.floor(context_effective * 0.9) })
       end
-    end
-    M.send("getContext", { model = model_display })
+    end)
     return
   end
-  local new_limit = math.floor(context_effective * 0.9)
-  M.send("setContextLimit", { limit = new_limit })
+  M.send("setContextLimit", { limit = math.floor(context_effective * 0.9) })
 end
 
 M.context_up = function()
   if not context_effective then
-    M._context_callback = function(result)
+    M.send("getContext", { model = model_display }, false, function(result)
       context_effective = result.effective
       if context_effective then
-        local new_limit = math.floor(context_effective * 1.1)
-        M.send("setContextLimit", { limit = new_limit })
+        M.send("setContextLimit", { limit = math.floor(context_effective * 1.1) })
       end
-    end
-    M.send("getContext", { model = model_display })
+    end)
     return
   end
-  local new_limit = math.floor(context_effective * 1.1)
-  M.send("setContextLimit", { limit = new_limit })
+  M.send("setContextLimit", { limit = math.floor(context_effective * 1.1) })
 end
 
 M.context_reset = function()
@@ -268,10 +261,6 @@ local function handle_response(payload)
         require("rummy.ui").update_title()
         M.notify("Renamed to '" .. result.run .. "'")
         redraw_statusline()
-        if M._rename_callback then
-          M._rename_callback(result.run)
-          M._rename_callback = nil
-        end
       end
     end)
   elseif method == "STARTRUN" then
@@ -279,20 +268,12 @@ local function handle_response(payload)
       if result.run then
         current_run = result.run
         redraw_statusline()
-        if M._startrun_callback then
-          M._startrun_callback(result.run)
-          M._startrun_callback = nil
-        end
       end
     end)
   elseif method == "GETCONTEXT" then
     vim.schedule(function()
       if result.effective then
         context_effective = result.effective
-      end
-      if M._context_callback then
-        M._context_callback(result)
-        M._context_callback = nil
       end
     end)
   elseif method == "SETCONTEXTLIMIT" then
@@ -352,6 +333,11 @@ local function handle_response(payload)
       local msg = string.format("%s: %s (Turn %s)", M.get_model_display(), result.status, tostring(turn_id))
       vim.schedule(function() vim.notify(msg, vim.log.levels.ERROR) end)
     end
+  end
+
+  -- Per-request callback
+  if req_meta.callback then
+    vim.schedule(function() req_meta.callback(result) end)
   end
 end
 
@@ -576,14 +562,14 @@ M.stop = function()
   end
 end
 
-M.send = function(method, params, is_notification)
+M.send = function(method, params, is_notification, callback)
   interacted = true
   start_background_job()
   local request = { jsonrpc = "2.0", method = method, params = params or {} }
   if not is_notification then
     local id = method .. "-" .. vim.fn.strftime("%Y%m%d%H%M%S") .. tostring(math.random(1000, 9999))
     request.id = id
-    last_requests[id] = { method = method:upper(), prompt = params.prompt }
+    last_requests[id] = { method = method:upper(), prompt = params.prompt, callback = callback }
   end
   local json = vim.json.encode(request)
   log("SEND: " .. json)

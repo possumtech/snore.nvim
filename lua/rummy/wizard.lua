@@ -223,17 +223,17 @@ M.summon = function()
 
     local path = get_rel_path(buf)
 
-    client._startrun_callback = function(server_alias)
-      client._rename_callback = function(new_name)
+    client.send("startRun", { model = model_alias, type = "act" }, false, function(start_result)
+      if not start_result.run then return end
+      client.send("run/rename", { run = start_result.run, name = wizard_name }, false, function(rename_result)
+        if not rename_result.run then return end
         local st = enchanted[buf]
         if st then
-          st.run = new_name
+          st.run = rename_result.run
           vim.api.nvim_buf_call(buf, function() vim.cmd("silent write") end)
         end
-      end
-      client.send("run/rename", { run = server_alias, name = wizard_name })
-    end
-    client.send("startRun", { model = model_alias, type = "act" })
+      end)
+    end)
 
     local group = vim.api.nvim_create_augroup("RummyWizard_" .. buf, { clear = true })
     vim.api.nvim_create_autocmd("BufWritePost", {

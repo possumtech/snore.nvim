@@ -17,13 +17,13 @@ Priority order. Each item is a discrete, shippable change.
 - [x] All tool-type handlers extracted with serialized prompt queue
 - [x] `resolve.abort()` wired into RummyStop and RummyClear
 
-### 2. Scope wizard callback state
+### 2. ~~Scope wizard callback state~~ DONE
 
-The wizard's `startRun` → `rename` → first save chain uses `client._startrun_callback` and `client._rename_callback` — module-level mutable fields. Two concurrent wizards clobber each other.
-
-- [ ] Move callback state into the wizard's `enchanted[buf]` table
-- [ ] Use a per-wizard response handler pattern instead of global client fields
-- [ ] Consider: should the wizard use `run/inject` for subsequent turns instead of `act` with a run alias?
+- [x] Added per-request `callback` parameter to `client.send(method, params, is_notification, callback)`
+- [x] Callbacks stored in `last_requests[id]` and invoked by `handle_response` — scoped to request, not module
+- [x] Wizard uses chained `send` callbacks: `startRun` → `run/rename` → first save
+- [x] Eliminated all global callback fields (`_startrun_callback`, `_rename_callback`, `_context_callback`)
+- [x] `context_up`/`context_down` also converted to per-request callbacks
 
 ### 3. Split client.lua
 
