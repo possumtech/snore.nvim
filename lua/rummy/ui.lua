@@ -119,7 +119,7 @@ M.render_run_detail = function(detail)
   table.insert(open_ranges, { prompt_start + 1, #lines })
 
   -- ─── context (level 2, collapsed)
-  local ctx = detail.context or {}
+  local ctx = (type(detail.context) == "table" and detail.context) or {}
   local ctx_start = section_start()
 
   emit("─── context ───")
@@ -239,43 +239,6 @@ M.render_run_detail = function(detail)
       vim.api.nvim_win_set_cursor(0, { 1, 0 })
     end)
   end
-end
-
--- Compat: convert run/state notification shape to getRun detail shape.
--- Used by tests and on_run_state when the modal isn't fetching from server.
-M.render_run_state = function(run_id, state)
-  if is_empty(state) then return end
-  local history = {}
-  if state.history and type(state.history) == "table" then
-    for _, item in ipairs(state.history) do
-      if type(item) == "table" then
-        local path = (item.path ~= vim.NIL and item.path) or ""
-        local tool = (item.tool ~= vim.NIL and item.tool) or nil
-        local scheme = path:match("^(.-)://") or tool or "?"
-        table.insert(history, {
-          scheme = scheme,
-          path = path,
-          status = (item.status ~= vim.NIL and item.status) or "",
-          value = (item.value ~= vim.NIL and item.value) or nil,
-          meta = (item.meta ~= vim.NIL and item.meta) or nil,
-          turn = (item.turn ~= vim.NIL and item.turn) or state.turn,
-        })
-      end
-    end
-  end
-  M.render_run_detail({
-    run = run_id,
-    turn = state.turn,
-    status = state.status,
-    last_user_prompt = "",
-    last_summary = state.summary or "",
-    context = {
-      telemetry = state.telemetry or {},
-      reasoning = {},
-      content = {},
-      history = history,
-    },
-  })
 end
 
 -- ── State updates (no buffer writes) ────────────────────────────────

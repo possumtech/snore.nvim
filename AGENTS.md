@@ -34,14 +34,15 @@ Priority order. Each item is a discrete, shippable change.
 - [x] `query_skills` converted from global `_skill_callback` to per-request callback
 - [x] All tests pass
 
-### 4. Test overhaul
+### 4. ~~Test overhaul~~ DONE
 
-Tests reference `render_run_state` through a compat shim. They test "doesn't crash" but not "renders the right content." Wizard tests mock everything including `vim.ui.select`.
-
-- [ ] Update UI tests to use `render_run_detail` directly with `getRun` response shape
-- [ ] Add assertions for actual rendered content, not just absence of errors
-- [ ] Test the resolve prompt queue (once extracted)
-- [ ] Remove the `render_run_state` compat shim after tests are migrated
+- [x] All 7 UI test files migrated from `render_run_state` to `render_run_detail` with `getRun` shape
+- [x] Shared `tests/rummy/helpers.lua` with `make_detail` builder and buffer accessors
+- [x] Content assertions: verify run header format, summary text, telemetry values, history entries, section presence/absence
+- [x] Crash prevention: vim.NIL in all fields, telemetry fields, history entry fields, nil context
+- [x] Removed redundant test files (soup_spec, structured_ui_spec) — consolidated into structural_integrity and repro_crash
+- [x] Removed `render_run_state` compat shim — zero callers remain
+- [x] 14 test files, 117 tests, 0 failures
 
 ### 5. Modal live-view vs inspector mode
 

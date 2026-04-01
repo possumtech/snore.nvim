@@ -1,62 +1,55 @@
 local rummy = require("rummy")
 local ui = require("rummy.ui")
+local h = require("tests.rummy.helpers")
 
-describe("rummy.nvim folding analysis", function()
+describe("rummy.nvim folding", function()
   before_each(function()
     rummy.setup()
-    -- Ensure window is open for fold commands to work
-    if not (vim.api.nvim_get_current_win() and vim.api.nvim_win_is_valid(vim.api.nvim_get_current_win())) then
-        ui.toggle()
-    end
   end)
 
-  it("analyzes folding after multiple states", function()
-    -- State for turn 0
-    ui.render_run_state("run1", {
-      run = "run1",
-      turn = 0,
-      status = "running",
-      summary = "Summary 0",
-      history = {
-        { tool = "read", target = "file0.lua", status = "done", value = "" },
-      },
-      unknowns = {},
-      proposed = {},
-      telemetry = {
-        modelAlias = "xpro",
-        prompt_tokens = 100,
-        completion_tokens = 50,
-      },
-    })
+  it("assigns correct fold levels to each section type", function()
+    vim.cmd("RummyToggle")
 
-    -- State for turn 1 (replaces previous)
-    ui.render_run_state("run1", {
-      run = "run1",
-      turn = 1,
+    ui.render_run_detail(h.make_detail({
+      run = "fold_test",
+      turn = 2,
       status = "completed",
-      summary = "Summary 1",
-      history = {
-        { tool = "read", target = "file0.lua", status = "done", value = "" },
-        { tool = "edit", target = "file1.lua", status = "done", value = "" },
+      last_summary = "All done.",
+      context = {
+        telemetry = { prompt_tokens = 200, completion_tokens = 100, total_tokens = 300, cost = 0.001 },
+        history = {
+          { scheme = "user", path = "user://1", status = "info", value = "Hello", turn = 1 },
+          { scheme = "summary", path = "summary://1", status = "summary", value = "Greeted.", turn = 1 },
+        },
       },
-      unknowns = {},
-      proposed = {},
-      telemetry = {
-        modelAlias = "xpro",
-        prompt_tokens = 200,
-        completion_tokens = 100,
-      },
-    })
+    }))
 
-    local bufnr = vim.fn.bufnr("Rummy History")
-    local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+    local lines = h.get_buffer_lines()
+    local found = { l1 = false, l2 = false, l3 = false, l4 = false }
 
-    print("\n--- Buffer Content ---")
-    for i, line in ipairs(lines) do
-      local fold_level = vim.fn.foldlevel(i)
-      local closed = vim.fn.foldclosed(i) ~= -1
-      print(string.format("%2d [%d] %s %s", i, fold_level, closed and "C" or "O", line))
+    for _, line in ipairs(lines) do
+      if line:match("^── fold_test") then found.l1 = true end
+      if line:match("^─── context") then found.l2 = true end
+      if line:match("^──── telemetry") then found.l3 = true end
+      if line:match("^───── user") then found.l4 = true end
     end
-    print("--- End Buffer ---\n")
+
+    assert.is_true(found.l1, "Level 1 fold header missing")
+    assert.is_true(found.l2, "Level 2 fold header missing")
+    assert.is_true(found.l3, "Level 3 fold header missing")
+    assert.is_true(found.l4, "Level 4 fold header missing")
+  end)
+
+  it("re-render replaces content cleanly", function()
+    vim.cmd("RummyToggle")
+
+    ui.render_run_detail(h.make_detail({ run = "first", last_summary = "Version 1" }))
+    ui.render_run_detail(h.make_detail({ run = "second", last_summary = "Version 2" }))
+
+    local text = h.get_buffer_text()
+    assert.is_nil(text:match("first"), "Old run should not be present")
+    assert.is_not_nil(text:match("second"), "New run should be present")
+    assert.is_nil(text:match("Version 1"), "Old summary should not be present")
+    assert.is_not_nil(text:match("Version 2"), "New summary should be present")
   end)
 end)

@@ -1,126 +1,68 @@
 local rummy = require("rummy")
 local ui = require("rummy.ui")
 local client = require("rummy.client")
+local h = require("tests.rummy.helpers")
 
 describe("server payload handling", function()
   before_each(function()
     rummy.setup({ port = 3045 })
   end)
 
-  local function make_state(overrides)
-    local state = {
-      run = "test_run",
-      turn = 1,
-      status = "running",
-      summary = nil,
-      history = {},
-      unknowns = {},
-      proposed = {},
-      telemetry = {
-        modelAlias = "xpro",
-        model = "test-model",
-        temperature = 0.7,
-        context_size = 32768,
-        prompt_tokens = 100,
-        completion_tokens = 50,
-        total_tokens = 150,
-        cost = 0.001,
-      },
-    }
-    if overrides then
-      for k, v in pairs(overrides) do state[k] = v end
-    end
-    return state
-  end
-
-  it("renders a state where all optional fields are null", function()
-    assert.has_no.errors(function()
-      ui.render_run_state("run-null", make_state({
-        summary = vim.NIL,
-        history = vim.NIL,
-        unknowns = vim.NIL,
-        proposed = vim.NIL,
-        telemetry = vim.NIL,
-      }))
-    end)
-  end)
-
-  it("renders a state with summary", function()
-    assert.has_no.errors(function()
-      ui.render_run_state("run-summary", make_state({
-        summary = "The answer is 42.",
-      }))
-    end)
-    local text = table.concat(vim.api.nvim_buf_get_lines(vim.fn.bufnr("Rummy History"), 0, -1, false), "\n")
-    assert.is_not_nil(text:match("The answer is 42"))
-  end)
-
-  it("renders a state without crash when unknowns are present", function()
-    assert.has_no.errors(function()
-      ui.render_run_state("run-unknowns", make_state({
-        unknowns = { "What is the config format?" },
-      }))
-    end)
-  end)
-
-  it("renders a state with history entries", function()
-    assert.has_no.errors(function()
-      ui.render_run_state("run-history", make_state({
-        history = {
-          { tool = "read", path = "read://1", status = "done", value = "AGENTS.md content" },
-          { tool = "write", path = "write://1", status = "pending", value = "main.lua edit" },
-        },
-      }))
-    end)
-    local text = table.concat(vim.api.nvim_buf_get_lines(vim.fn.bufnr("Rummy History"), 0, -1, false), "\n")
-    assert.is_not_nil(text:match("read"))
-  end)
-
-  it("statusline does not crash with all-null state data", function()
-    ui.render_run_state("run-statusline", make_state({
-      summary = vim.NIL,
-      telemetry = vim.NIL,
+  it("renders detail with summary", function()
+    ui.render_run_detail(h.make_detail({
+      last_summary = "The answer is 42.",
     }))
+    assert.is_not_nil(h.get_buffer_text():match("The answer is 42"))
+  end)
+
+  it("renders detail with history entries", function()
+    ui.render_run_detail(h.make_detail({
+      context = {
+        history = {
+          { scheme = "user", path = "user://1", status = "info", value = "Hello", turn = 1 },
+          { scheme = "search", path = "search://1", status = "info", value = "10 results", turn = 1 },
+        },
+      },
+    }))
+    local text = h.get_buffer_text()
+    assert.is_not_nil(text:match("user"), "User entry missing")
+    assert.is_not_nil(text:match("Hello"), "User value missing")
+    assert.is_not_nil(text:match("search"), "Search entry missing")
+    assert.is_not_nil(text:match("10 results"), "Search value missing")
+  end)
+
+  it("renders detail with embedded newlines in summary", function()
+    assert.has_no.errors(function()
+      ui.render_run_detail(h.make_detail({
+        last_summary = "done\nwith newline\r\nand crlf",
+      }))
+    end)
+    assert.is_not_nil(h.get_buffer_text():match("done"))
+  end)
+
+  it("statusline does not crash after render", function()
+    ui.render_run_detail(h.make_detail({ run = "sl_test" }))
     assert.has_no.errors(function()
       require("rummy.statusline").text()
     end)
   end)
 
-  it("statusline shows run name after render", function()
+  it("statusline shows run name", function()
     client.set_current_run("ccp_1")
-    ui.render_run_state("ccp_1", make_state({ run = "ccp_1" }))
     local sl = require("rummy.statusline").text()
     assert.is_not_nil(sl:match("ccp_1"))
   end)
 
-  it("handles embedded newlines in summary", function()
+  it("handles detail with nil context gracefully", function()
     assert.has_no.errors(function()
-      ui.render_run_state("run-newlines", make_state({
-        summary = "done\nwith newline\r\nand crlf",
-      }))
-    end)
-  end)
-
-  it("handles vim.NIL in telemetry fields", function()
-    assert.has_no.errors(function()
-      ui.render_run_state("run-tel-nil", make_state({
-        telemetry = {
-          modelAlias = vim.NIL,
-          model = vim.NIL,
-          prompt_tokens = vim.NIL,
-          completion_tokens = vim.NIL,
-          cost = vim.NIL,
-        },
-      }))
-    end)
-  end)
-
-  it("handles empty history and unknowns arrays", function()
-    assert.has_no.errors(function()
-      ui.render_run_state("run-empty-arrays", make_state({
-        history = {},
-        unknowns = {},
-      }))
+      ui.render_run_detail({
+        run = "nil-ctx",
+        turn = 1,
+        status = "completed",
+        last_user_prompt = nil,
+        last_summary = nil,
+        context = nil,
+      })
     end)
   end)
 end)
