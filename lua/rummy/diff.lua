@@ -1,7 +1,7 @@
 -- Diff finding resolution engine.
 --
 -- Protocol:
---   1. proposed[] items with tool=edit/create arrive in run/state.
+--   1. proposed[] items with tool=write/create arrive in run/state.
 --      Shape: { key, tool, file, patch, run }
 --   2. Client shows vimdiff, then sends run/resolve:
 --      { run, resolution: { path, action: "accept"|"reject" } }
@@ -188,7 +188,7 @@ end
 M.push = function(params)
   local finding = {
     key = params.key,
-    tool = params.tool or "edit",
+    tool = params.tool or "write",
     file = params.file or params.target,
     patch = params.patch or params.value,
     run = params.run,

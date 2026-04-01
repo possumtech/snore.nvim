@@ -255,6 +255,10 @@ local function handle_response(payload)
   elseif method == "GETRUN" then
     vim.schedule(function()
       if type(result) ~= "table" then return end
+      if result.run then current_run = result.run end
+      if result.status then run_status = result.status end
+      if result.turn then run_turn = result.turn end
+      redraw_statusline()
       require("rummy.ui").render_run_detail(result)
     end)
   elseif method == "RUN/RENAME" then
@@ -330,7 +334,11 @@ local function handle_response(payload)
     log("STATUS: " .. tostring(result.status))
     run_status = result.status
     if result.run then current_run = result.run end
-    vim.schedule(function() redraw_statusline() end)
+    if result.turn then run_turn = result.turn end
+    vim.schedule(function()
+      redraw_statusline()
+      require("rummy.ui").on_run_state(current_run, result)
+    end)
     if result.status == "proposed" then
       vim.schedule(function()
         vim.notify(string.format("%s: findings to resolve", M.get_model_display()), vim.log.levels.INFO)
@@ -360,7 +368,7 @@ local function resolve_proposed(run, item)
     M.send("run/resolve", { run = run, resolution = { path = path, action = "reject", output = output } })
   end
 
-  if tool == "edit" or tool == "create" then
+  if tool == "write" or tool == "create" then
     require("rummy.diff").push({
       key = path,
       tool = tool,
@@ -526,8 +534,8 @@ local function handle_run_state(params)
     if not context_effective then context_effective = tel.context_size end
   end
 
-  -- Render modal
-  require("rummy.ui").render_run_state(params.run, params)
+  -- Notify modal (re-fetches getRun if visible)
+  require("rummy.ui").on_run_state(params.run, params)
   local hud = require("rummy.hud")
   hud.clear_all_virtual_text()
   redraw_statusline()
