@@ -222,6 +222,7 @@ M.summon = function()
     client.mark_interacted()
 
     local path = get_rel_path(buf)
+    client.send("activate", { pattern = path })
 
     client.send("startRun", { model = model_alias, type = "act" }, false, function(start_result)
       if not start_result.run then return end
