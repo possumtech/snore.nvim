@@ -130,10 +130,10 @@ M.render_run_detail = function(detail)
     emit("──── telemetry ────")
     emit("")
     local tel = ctx.telemetry
-    if tel.prompt_tokens then emit("prompt_tokens: " .. tostring(tel.prompt_tokens)) end
-    if tel.completion_tokens then emit("completion_tokens: " .. tostring(tel.completion_tokens)) end
-    if tel.total_tokens then emit("total_tokens: " .. tostring(tel.total_tokens)) end
-    if tel.cost then emit("cost: $" .. string.format("%.6f", tel.cost)) end
+    if type(tel.prompt_tokens) == "number" then emit("prompt_tokens: " .. tel.prompt_tokens) end
+    if type(tel.completion_tokens) == "number" then emit("completion_tokens: " .. tel.completion_tokens) end
+    if type(tel.total_tokens) == "number" then emit("total_tokens: " .. tel.total_tokens) end
+    if type(tel.cost) == "number" then emit("cost: $" .. string.format("%.6f", tel.cost)) end
     emit("")
   end
 
@@ -165,11 +165,12 @@ M.render_run_detail = function(detail)
     emit("──── history ────")
     emit("")
     for _, h in ipairs(ctx.history) do
-      local scheme = h.scheme or "?"
-      local status = h.status or ""
-      local turn = h.turn or ""
+      if type(h) ~= "table" then goto next_hist end
+      local scheme = (h.scheme ~= vim.NIL and h.scheme) or "?"
+      local status = (h.status ~= vim.NIL and h.status) or ""
+      local turn = (h.turn ~= vim.NIL and h.turn) or ""
 
-      local title = scheme
+      local title = tostring(scheme)
       if turn ~= "" then title = title .. " [" .. tostring(turn) .. "]" end
       if status ~= "" and status ~= "info" then title = title .. " (" .. status .. ")" end
 
@@ -190,6 +191,7 @@ M.render_run_detail = function(detail)
         emit("```")
         emit("")
       end
+      ::next_hist::
     end
     table.insert(open_ranges, { hist_start + 1, #lines })
   end
@@ -247,15 +249,16 @@ M.render_run_state = function(run_id, state)
   if state.history and type(state.history) == "table" then
     for _, item in ipairs(state.history) do
       if type(item) == "table" then
-        local path = item.path or ""
-        local scheme = path:match("^(.-)://") or item.tool or "?"
+        local path = (item.path ~= vim.NIL and item.path) or ""
+        local tool = (item.tool ~= vim.NIL and item.tool) or nil
+        local scheme = path:match("^(.-)://") or tool or "?"
         table.insert(history, {
           scheme = scheme,
           path = path,
-          status = item.status or "",
-          value = item.value,
-          meta = item.meta,
-          turn = item.turn or state.turn,
+          status = (item.status ~= vim.NIL and item.status) or "",
+          value = (item.value ~= vim.NIL and item.value) or nil,
+          meta = (item.meta ~= vim.NIL and item.meta) or nil,
+          turn = (item.turn ~= vim.NIL and item.turn) or state.turn,
         })
       end
     end

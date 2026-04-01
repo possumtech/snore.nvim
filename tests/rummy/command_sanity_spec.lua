@@ -364,7 +364,7 @@ describe("command sanity", function()
   describe("run management commands", function()
     it("RummyRename rejects invalid names", function()
       vim.cmd("RummyRename UPPERCASE")
-      assert.is_not_nil(notifications[#notifications].msg:match("a%-z_"))
+      assert.is_not_nil(notifications[#notifications].msg:match("a%-z0%-9_"))
     end)
 
     it("RummyRename sends run/rename RPC", function()

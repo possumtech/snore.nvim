@@ -37,19 +37,19 @@ describe("rummy.nvim structured state rendering", function()
     ui.render_run_state("run-full", make_state({
       summary = "Concise summary",
       history = {
-        { tool = "read", target = "AGENTS.md", status = "done", value = "" },
+        { tool = "read", target = "AGENTS.md", status = "done", value = "", path = "read://1" },
       },
-      unknowns = { "What is the config format?" },
     }))
 
     local text = table.concat(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), "\n")
-    assert.is_not_nil(text:match("── run%-full"), "Turn header missing")
-    assert.is_not_nil(text:match("─── SUMMARY"), "Summary section missing")
+    assert.is_not_nil(text:match("── run%-full"), "Run header missing")
     assert.is_not_nil(text:match("Concise summary"), "Summary content missing")
-    assert.is_not_nil(text:match("─── PACKETS"), "Packets section missing")
+    assert.is_not_nil(text:match("─── context"), "Context section missing")
+    assert.is_not_nil(text:match("──── telemetry"), "Telemetry subsection missing")
+    assert.is_not_nil(text:match("──── history"), "History subsection missing")
   end)
 
-  it("renders a render_turn call with the new state shape", function()
+  it("renders state with correct run header format", function()
     local bufnr = vim.fn.bufnr("Rummy History")
 
     ui.render_run_state("role-run", make_state({
@@ -57,7 +57,7 @@ describe("rummy.nvim structured state rendering", function()
       turn = 5,
       summary = "Concise summary",
       history = {
-        { tool = "read", target = "AGENTS.md", status = "done", value = "" },
+        { tool = "read", target = "AGENTS.md", status = "done", value = "", path = "read://1" },
       },
       telemetry = {
         modelAlias = "xpro",
@@ -67,9 +67,8 @@ describe("rummy.nvim structured state rendering", function()
     }))
 
     local text = table.concat(vim.api.nvim_buf_get_lines(bufnr, 0, -1, false), "\n")
-    assert.is_not_nil(text:match("── role%-run"), "Turn header missing")
-    assert.is_not_nil(text:match("─── SUMMARY"), "Summary section missing")
+    assert.is_not_nil(text:match("── role%-run"), "Run header missing")
     assert.is_not_nil(text:match("Concise summary"), "Summary content missing")
-    assert.is_not_nil(text:match("─── PACKETS"), "Packets section missing")
+    assert.is_not_nil(text:match("──── telemetry"), "Telemetry subsection missing")
   end)
 end)

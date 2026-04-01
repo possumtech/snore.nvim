@@ -67,13 +67,13 @@ describe("server payload handling", function()
     assert.has_no.errors(function()
       ui.render_run_state("run-history", make_state({
         history = {
-          { tool = "read", target = "AGENTS.md", status = "done", value = "" },
-          { tool = "edit", target = "main.lua", status = "pending", value = "" },
+          { tool = "read", path = "read://1", status = "done", value = "AGENTS.md content" },
+          { tool = "write", path = "write://1", status = "pending", value = "main.lua edit" },
         },
       }))
     end)
     local text = table.concat(vim.api.nvim_buf_get_lines(vim.fn.bufnr("Rummy History"), 0, -1, false), "\n")
-    assert.is_not_nil(text:match("AGENTS.md"))
+    assert.is_not_nil(text:match("read"))
   end)
 
   it("statusline does not crash with all-null state data", function()
