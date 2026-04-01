@@ -54,9 +54,9 @@ describe("rummy.nvim ui/run rendering", function()
     local extmarks = vim.api.nvim_buf_get_extmarks(bufnr, -1, 0, -1, { details = true })
     local found_turn_hl = false
     for _, em in ipairs(extmarks) do
-      if em[4].line_hl_group == "RummyTurnHeader" then found_turn_hl = true end
+      if em[4].line_hl_group == "RummyRunHeader" then found_turn_hl = true end
     end
-    assert.is_true(found_turn_hl, "Extmark for Turn header background must be present")
+    assert.is_true(found_turn_hl, "Extmark for Run header background must be present")
   end)
 
   it("does not crash when rendering multiple states", function()

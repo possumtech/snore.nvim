@@ -292,7 +292,7 @@ describe("command sanity", function()
 
       assert.are.equals("run/resolve", last_sent().method)
       assert.are.equals("reject", last_sent().params.resolution.action)
-      assert.are.equals("/:edit/77", last_sent().params.resolution.key)
+      assert.are.equals("/:edit/77", last_sent().params.resolution.path)
     end)
 
     it("auto-rejects findings with nil patch regardless of other fields", function()
@@ -306,7 +306,7 @@ describe("command sanity", function()
 
       assert.are.equals("run/resolve", last_sent().method)
       assert.are.equals("reject", last_sent().params.resolution.action)
-      assert.are.equals("/:edit/78", last_sent().params.resolution.key)
+      assert.are.equals("/:edit/78", last_sent().params.resolution.path)
     end)
 
     it("does not queue null-patch findings for diff display", function()
