@@ -81,9 +81,9 @@ local function handle_chat(buf)
     local prompt = string.format(
       'The file %s is a conversation document. The first line is :AI/chat. '
       .. 'User messages are prefixed with ">> ". '
-      .. 'Respond to the user\'s message by appending your reply to the end of the file using <edit>. '
+      .. 'Respond to the user\'s message by appending your reply to the end of the file using <write path="%s">SEARCH/REPLACE</write>. '
       .. 'Keep your response natural and conversational.',
-      path
+      path, path
     )
     wizard_send(prompt, path, buf)
     return
@@ -102,8 +102,8 @@ local function handle_chat(buf)
       local prompt = string.format(
         'The file %s is an ongoing conversation document. '
         .. 'User messages are prefixed with ">> ". '
-        .. 'Respond to the user\'s most recent message by appending your reply to the end of the file using <edit>.',
-        path
+        .. 'Respond to the user\'s most recent message by appending your reply to the end of the file using <write path="%s">SEARCH/REPLACE</write>.',
+        path, path
       )
       wizard_send(prompt, path, buf)
     end
@@ -123,18 +123,18 @@ local function handle_fim(buf)
       if hint == "" then
         prompt = string.format(
           'The file %s contains a fill-in marker `:AI[]` at line %d. '
-          .. 'Replace the marker with appropriate content using <edit>. '
+          .. 'Replace the marker with appropriate content using <write path="%s">SEARCH/REPLACE</write>. '
           .. 'Infer what belongs there from the surrounding context. '
           .. 'Replace only the marker text, preserving everything else.',
-          path, i
+          path, i, path
         )
       else
         prompt = string.format(
           'The file %s contains a fill-in marker `:AI[%s]` at line %d. '
-          .. 'Replace the marker with appropriate content using <edit>. '
+          .. 'Replace the marker with appropriate content using <write path="%s">SEARCH/REPLACE</write>. '
           .. 'The hint describes what should be generated: "%s". '
           .. 'Match the surrounding code style and context. Replace only the marker text.',
-          path, hint, i, hint
+          path, hint, i, path, hint
         )
       end
       wizard_send(prompt, path, buf)

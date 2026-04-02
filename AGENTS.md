@@ -2,6 +2,8 @@
 
 ## Principles
 
+:AI[Add More Principles]
+
 * Lean Neovim client — all AI logic lives server-side (Rummy service, default port 3044)
 * Single source of truth — the server owns runs, state, and naming. The client renders what it's told.
 * One renderer, one data shape — the modal renders exclusively from `getRun` responses
