@@ -137,9 +137,9 @@ local function handle_fim(buf)
 
   if #selections == 0 then return end
 
-  local prompt = "Each `:AI[hint]` marker is a placeholder. "
-    .. "Replace each marker with generated content. "
-    .. "The hint describes what to generate. Empty hints mean infer from context.\n\n"
+  local prompt = "Edit " .. path .. ". "
+    .. "Find each `:AI[hint]` marker and replace it with the described content. "
+    .. "Empty hints mean infer from context.\n\n"
     .. table.concat(selections, "\n\n")
 
   wizard_send(prompt, path, buf)
