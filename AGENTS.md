@@ -2,7 +2,8 @@
 
 ## Principles
 
-:AI[Add More Principles]
+* Asynchronous by design — the UI never blocks on server inference
+* Fail-fast RPC — background process restarts automatically on connection loss
 
 * Lean Neovim client — all AI logic lives server-side (Rummy service, default port 3044)
 * Single source of truth — the server owns runs, state, and naming. The client renders what it's told.
@@ -107,3 +108,7 @@ Server returns `state` field: `full` (editable) or `symbols` (read-only). Client
 
 - `getRun` returns `turn: null` — `runs.next_turn` not being incremented. History entries have correct per-entry turn values.
 - `getRuns` scoped by `session_id` — runs from previous connections invisible. Should scope by `project_id`.
+
+## Code of Conduct
+
+:AI[]

@@ -1,8 +1,7 @@
 local M = {}
 local client = require("rummy.client")
 
-local enchanted = {} -- buf -> { mode, augroup, name, run, model_set }
-local wizard_counter = 0
+local enchanted = {} -- buf -> { mode, augroup, run, model_set }
 
 -- Send an act for this wizard's run
 local function wizard_send(prompt, path, buf)
@@ -81,9 +80,8 @@ local function handle_chat(buf)
     local prompt = string.format(
       'The file %s is a conversation document. The first line is :AI/chat. '
       .. 'User messages are prefixed with ">> ". '
-      .. 'Respond to the user\'s message by appending your reply to the end of the file using <write path="%s">SEARCH/REPLACE</write>. '
-      .. 'Keep your response natural and conversational.',
-      path, path
+      .. 'Append your reply to the end of the file. Keep your response natural and conversational.',
+      path
     )
     wizard_send(prompt, path, buf)
     return
@@ -102,8 +100,8 @@ local function handle_chat(buf)
       local prompt = string.format(
         'The file %s is an ongoing conversation document. '
         .. 'User messages are prefixed with ">> ". '
-        .. 'Respond to the user\'s most recent message by appending your reply to the end of the file using <write path="%s">SEARCH/REPLACE</write>.',
-        path, path
+        .. 'Respond to the user\'s most recent message by appending your reply to the end of the file.',
+        path
       )
       wizard_send(prompt, path, buf)
     end
@@ -115,32 +113,36 @@ end
 local function handle_fim(buf)
   local lines = buf_lines(buf)
   local path = get_rel_path(buf)
+  local total = #lines
 
+  local selections = {}
   for i, line in ipairs(lines) do
     local hint = line:match(":AI%[(.-)%]")
     if hint then
-      local prompt
-      if hint == "" then
-        prompt = string.format(
-          'The file %s contains a fill-in marker `:AI[]` at line %d. '
-          .. 'Replace the marker with appropriate content using <write path="%s">SEARCH/REPLACE</write>. '
-          .. 'Infer what belongs there from the surrounding context. '
-          .. 'Replace only the marker text, preserving everything else.',
-          path, i, path
-        )
-      else
-        prompt = string.format(
-          'The file %s contains a fill-in marker `:AI[%s]` at line %d. '
-          .. 'Replace the marker with appropriate content using <write path="%s">SEARCH/REPLACE</write>. '
-          .. 'The hint describes what should be generated: "%s". '
-          .. 'Match the surrounding code style and context. Replace only the marker text.',
-          path, hint, i, path, hint
-        )
+      -- Context window: 3 lines above and below the marker
+      local first = math.max(1, i - 3)
+      local last = math.min(total, i + 3)
+      local context_lines = {}
+      for j = first, last do
+        table.insert(context_lines, lines[j])
       end
-      wizard_send(prompt, path, buf)
-      return -- one marker per save
+      local selection = string.format(
+        '<selection file="%s" first_row="%d" first_col="1" final_row="%d" final_col="%d">\n%s\n</selection>',
+        path, first, last, #lines[last], table.concat(context_lines, "\n")
+      )
+      local desc = hint == "" and "infer from surrounding context" or hint
+      table.insert(selections, selection .. "\nReplace the `:AI[" .. hint .. "]` marker with: " .. desc)
     end
   end
+
+  if #selections == 0 then return end
+
+  local prompt = "Each `:AI[hint]` marker is a placeholder. "
+    .. "Replace each marker with generated content. "
+    .. "The hint describes what to generate. Empty hints mean infer from context.\n\n"
+    .. table.concat(selections, "\n\n")
+
+  wizard_send(prompt, path, buf)
 end
 
 -- ── Post-edit hook: inject >> after model response ──────────────────
@@ -214,26 +216,19 @@ M.summon = function()
   if not mode then mode = "fim" end
 
   require("rummy.commands").pick_model_then(function(model_alias)
-    wizard_counter = wizard_counter + 1
-    local wizard_name = "wizard_" .. wizard_counter
-
-    -- Pre-create the server run so statusbar lights up immediately
-    client.set_current_run(wizard_name)
     client.mark_interacted()
 
     local path = get_rel_path(buf)
     client.send("activate", { pattern = path })
 
-    client.send("startRun", { model = model_alias, type = "act" }, false, function(start_result)
+    client.send("startRun", { model = model_alias }, false, function(start_result)
       if not start_result.run then return end
-      client.send("run/rename", { run = start_result.run, name = wizard_name }, false, function(rename_result)
-        if not rename_result.run then return end
-        local st = enchanted[buf]
-        if st then
-          st.run = rename_result.run
-          vim.api.nvim_buf_call(buf, function() vim.cmd("silent write") end)
-        end
-      end)
+      client.set_current_run(start_result.run)
+      local st = enchanted[buf]
+      if st then
+        st.run = start_result.run
+        vim.api.nvim_buf_call(buf, function() vim.cmd("silent write") end)
+      end
     end)
 
     local group = vim.api.nvim_create_augroup("RummyWizard_" .. buf, { clear = true })
@@ -260,7 +255,6 @@ M.summon = function()
     enchanted[buf] = {
       mode = mode,
       augroup = group,
-      name = wizard_name,
       model_set = true,
     }
     client.notify("🧙 Wizard summoned")
