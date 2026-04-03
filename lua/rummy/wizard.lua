@@ -130,8 +130,8 @@ local function handle_fim(buf)
         '<selection file="%s" first_row="%d" first_col="1" final_row="%d" final_col="%d">\n%s\n</selection>',
         path, first, last, #lines[last], table.concat(context_lines, "\n")
       )
-      local desc = hint == "" and "infer from surrounding context" or hint
-      table.insert(selections, selection .. "\nReplace the `:AI[" .. hint .. "]` marker with: " .. desc)
+      local desc = hint == "" and "complete this based on surrounding context" or hint
+      table.insert(selections, selection .. "\nReplace `:AI[" .. hint .. "]` with: " .. desc)
     end
   end
 

@@ -111,4 +111,13 @@ Server returns `state` field: `full` (editable) or `symbols` (read-only). Client
 
 ## Code of Conduct
 
-:AI[]
+behavioral rules
+
+1. **UI Never Blocks** — All server communication is async. The modal renders immediately from local state; never wait for RPC.
+2. **Fail Fast, Recover Silent** — Transport errors trigger automatic reconnect. Log once, don't spam notifications.
+3. **Server is Source of Truth** — Never cache run state longer than a render cycle. Trust `getRun` responses exclusively.
+4. **Explicit Over Magic** — No default keymaps unless `apply_default_keymaps()` called. No hidden side effects on buffer changes.
+5. **Minimal Client Logic** — The client is a thin renderer. No AI decision-making, no prompt templating, no tool execution.
+6. **Graceful Degradation** — If server unavailable, show disconnected state. If run missing, show empty state. Never crash.
+7. **One Renderer Path** — All UI flows through `ui.lua`. No ad-hoc buffer manipulation in command handlers.
+8. **Clean Lifecycle** — Every `startRun` has a matching `run/abort` or `run/resolve`. Timers and callbacks cleaned up on module reset.
