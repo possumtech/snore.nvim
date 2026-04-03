@@ -213,13 +213,13 @@ M.process = function(run, item)
   local meta = item.attributes or {}
   meta._tool = tool
 
-  if tool == "write" or tool == "create" then
+  if tool == "set" then
     handle_write(run, path, meta)
-  elseif tool == "delete" then
+  elseif tool == "rm" then
     handle_delete(run, path, meta)
-  elseif tool == "move" or tool == "copy" then
+  elseif tool == "mv" or tool == "cp" then
     handle_move_copy(run, path, meta)
-  elseif tool == "env" or tool == "run" then
+  elseif tool == "env" or tool == "sh" then
     handle_command(run, path, meta, tool)
   elseif tool == "ask_user" then
     handle_ask_user(run, path, meta)
