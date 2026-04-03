@@ -45,7 +45,7 @@ describe("rummy.nvim crash prevention", function()
       ui.render_run_detail(h.make_detail({
         context = {
           history = {
-            { scheme = vim.NIL, path = vim.NIL, status = vim.NIL, value = vim.NIL, meta = vim.NIL, turn = vim.NIL },
+            { scheme = vim.NIL, path = vim.NIL, status = vim.NIL, body = vim.NIL, attributes = vim.NIL, turn = vim.NIL },
           },
         },
       }))

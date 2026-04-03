@@ -154,10 +154,8 @@ M.init_project = function()
   local project_path = vim.fn.fnamemodify(vim.fn.getcwd(), ":p")
   state.set_project_path(project_path)
   M.send("init", {
-    projectPath = project_path,
-    projectName = vim.fn.fnamemodify(project_path, ":t"),
-    clientId = "nvim-" .. vim.loop.os_gethostname(),
-    projectBufferFiles = require("rummy.client").get_project_buffer_files()
+    name = vim.fn.fnamemodify(project_path, ":t"),
+    projectRoot = project_path,
   })
 end
 

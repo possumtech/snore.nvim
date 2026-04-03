@@ -19,8 +19,8 @@ describe("server payload handling", function()
     ui.render_run_detail(h.make_detail({
       context = {
         history = {
-          { scheme = "user", path = "user://1", status = "info", value = "Hello", turn = 1 },
-          { scheme = "search", path = "search://1", status = "info", value = "10 results", turn = 1 },
+          { scheme = "user", path = "user://1", status = "info", body = "Hello", turn = 1 },
+          { scheme = "search", path = "search://1", status = "info", body = "10 results", turn = 1 },
         },
       },
     }))

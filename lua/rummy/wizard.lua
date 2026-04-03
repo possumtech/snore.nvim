@@ -6,13 +6,19 @@ local enchanted = {} -- buf -> { mode, augroup, run, model_set }
 -- Send an act for this wizard's run
 local function wizard_send(prompt, path, buf)
   local state = enchanted[buf]
-  if not state or not state.model_set then return end
+  if not state or not state.model then return end
 
-  local params = { prompt = prompt, projectBufferFiles = { path } }
+  local params = {
+    prompt = prompt,
+    model = state.model,
+    projectBufferFiles = { path },
+  }
   if state.run then params.run = state.run end
-  local m = client.consume_selected_model()
-  if m then params.model = m end
-  client.send("act", params)
+  client.send("act", params, false, function(result)
+    if result.run and not state.run then
+      state.run = result.run
+    end
+  end)
 end
 
 M.is_enchanted = function(buf)
@@ -219,17 +225,7 @@ M.summon = function()
     client.mark_interacted()
 
     local path = get_rel_path(buf)
-    client.send("activate", { pattern = path })
-
-    client.send("startRun", { model = model_alias }, false, function(start_result)
-      if not start_result.run then return end
-      client.set_current_run(start_result.run)
-      local st = enchanted[buf]
-      if st then
-        st.run = start_result.run
-        vim.api.nvim_buf_call(buf, function() vim.cmd("silent write") end)
-      end
-    end)
+    client.send("read", { path = path, persist = true })
 
     local group = vim.api.nvim_create_augroup("RummyWizard_" .. buf, { clear = true })
     vim.api.nvim_create_autocmd("BufWritePost", {
@@ -255,7 +251,7 @@ M.summon = function()
     enchanted[buf] = {
       mode = mode,
       augroup = group,
-      model_set = true,
+      model = model_alias,
     }
     client.notify("🧙 Wizard summoned")
     vim.cmd("redrawstatus")

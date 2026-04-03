@@ -143,7 +143,7 @@ M.render_run_detail = function(detail)
     emit("")
     for _, r in ipairs(ctx.reasoning) do
       emit("[turn " .. tostring(r.turn) .. "] " .. tostring(r.path))
-      if not is_empty(r.value) then emit(r.value) end
+      if not is_empty(r.body) then emit(r.body) end
       emit("")
     end
   end
@@ -154,7 +154,7 @@ M.render_run_detail = function(detail)
     emit("")
     for _, c in ipairs(ctx.content) do
       emit("[turn " .. tostring(c.turn) .. "] " .. tostring(c.path))
-      if not is_empty(c.value) then emit(c.value) end
+      if not is_empty(c.body) then emit(c.body) end
       emit("")
     end
   end
@@ -175,19 +175,19 @@ M.render_run_detail = function(detail)
       if status ~= "" and status ~= "info" then title = title .. " (" .. status .. ")" end
 
       local preview = ""
-      if not is_empty(h.value) then
-        preview = " — " .. tostring(h.value):gsub("\n", " "):sub(1, 80)
+      if not is_empty(h.body) then
+        preview = " — " .. tostring(h.body):gsub("\n", " "):sub(1, 80)
       end
 
       emit("───── " .. title .. preview .. " ─────")
       emit("")
-      if not is_empty(h.value) then
-        emit(h.value)
+      if not is_empty(h.body) then
+        emit(h.body)
         emit("")
       end
-      if not is_empty(h.meta) then
+      if not is_empty(h.attributes) then
         emit("```")
-        emit(vim.inspect(h.meta))
+        emit(vim.inspect(h.attributes))
         emit("```")
         emit("")
       end

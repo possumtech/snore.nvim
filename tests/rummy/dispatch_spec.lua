@@ -208,7 +208,7 @@ describe("notification dispatch chain", function()
             {
               key = "/:ask_user:1",
               type = "ask_user",
-              meta = {
+              attributes = {
                 question = "Pick a style",
                 options = {
                   { label = "Haiku", description = "Short poem" },
@@ -231,7 +231,7 @@ describe("notification dispatch chain", function()
             {
               key = "/:edit:1",
               type = "edit",
-              meta = {
+              attributes = {
                 file = "test.lua",
                 patch = "--- a/test.lua\n+++ b/test.lua\n@@ -1,1 +1,1 @@\n-old\n+new\n",
               },
@@ -251,7 +251,7 @@ describe("notification dispatch chain", function()
             {
               key = "/:edit:1",
               type = "edit",
-              meta = { file = "test.lua", patch = vim.NIL },
+              attributes = { file = "test.lua", patch = vim.NIL },
             },
           },
         }),
@@ -277,7 +277,7 @@ describe("notification dispatch chain", function()
             {
               key = "/:env:1",
               type = "env",
-              meta = { command = "echo hello" },
+              attributes = { command = "echo hello" },
             },
           },
         }),

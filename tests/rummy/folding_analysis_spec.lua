@@ -18,8 +18,8 @@ describe("rummy.nvim folding", function()
       context = {
         telemetry = { prompt_tokens = 200, completion_tokens = 100, total_tokens = 300, cost = 0.001 },
         history = {
-          { scheme = "user", path = "user://1", status = "info", value = "Hello", turn = 1 },
-          { scheme = "summary", path = "summary://1", status = "summary", value = "Greeted.", turn = 1 },
+          { scheme = "user", path = "user://1", status = "info", body = "Hello", turn = 1 },
+          { scheme = "summary", path = "summary://1", status = "summary", body = "Greeted.", turn = 1 },
         },
       },
     }))

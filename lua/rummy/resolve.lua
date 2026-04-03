@@ -210,7 +210,7 @@ end
 M.process = function(run, item)
   local tool = item.type or ""
   local path = item.path
-  local meta = item.meta or {}
+  local meta = item.attributes or {}
   meta._tool = tool
 
   if tool == "write" or tool == "create" then

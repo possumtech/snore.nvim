@@ -189,8 +189,8 @@ M.push = function(params)
   local finding = {
     key = params.key,
     tool = params.tool or "write",
-    file = params.file or params.target,
-    patch = params.patch or params.value,
+    file = params.file,
+    patch = params.patch,
     run = params.run,
   }
   log("PUSH: key=" .. tostring(finding.key) .. " file=" .. tostring(finding.file))

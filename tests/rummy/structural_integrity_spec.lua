@@ -51,8 +51,8 @@ describe("rummy.nvim structural integrity", function()
     ui.render_run_detail(h.make_detail({
       context = {
         history = {
-          { scheme = "user", path = "user://1", status = "info", value = "Hello world", turn = 1 },
-          { scheme = "summary", path = "summary://1", status = "summary", value = "Greeted the user.", turn = 1 },
+          { scheme = "user", path = "user://1", status = "info", body = "Hello world", turn = 1 },
+          { scheme = "summary", path = "summary://1", status = "summary", body = "Greeted the user.", turn = 1 },
         },
       },
     }))
@@ -68,10 +68,10 @@ describe("rummy.nvim structural integrity", function()
     ui.render_run_detail(h.make_detail({
       context = {
         reasoning = {
-          { path = "reasoning://1", value = "I need to think about this.", turn = 1 },
+          { path = "reasoning://1", body = "I need to think about this.", turn = 1 },
         },
         content = {
-          { path = "content://1", value = "Here is my response.", turn = 1 },
+          { path = "content://1", body = "Here is my response.", turn = 1 },
         },
       },
     }))

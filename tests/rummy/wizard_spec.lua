@@ -205,7 +205,7 @@ describe("rummy.wizard", function()
 
       assert.is_not_nil(last_sent())
       assert.are.equals("act", last_sent().method)
-      assert.is_not_nil(last_sent().params.prompt:match("Infer what belongs"))
+      assert.is_not_nil(last_sent().params.prompt:match("complete this"))
 
       os.remove(path)
       vim.api.nvim_buf_delete(buf, { force = true })

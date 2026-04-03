@@ -1,5 +1,6 @@
 -- Response and notification routing.
 -- Updates state, triggers UI/HUD side effects.
+-- Aligned with CLIENT.md v2 interface.
 
 local M = {}
 local state = require("rummy.state")
@@ -23,18 +24,9 @@ M.handle_response = function(req_meta, result)
   local method = tostring(req_meta.method):upper()
 
   if method == "INIT" then
-    log("INIT: project initialized")
+    log("INIT: project initialized (projectId=" .. tostring(result.projectId) .. ")")
   elseif method == "GETMODELS" then
     state.set_available_models(result)
-  elseif method == "GETMODELINFO" then
-    vim.schedule(function()
-      if result.context_size then
-        state.set_context_max(result.context_size)
-        if not state.get_context_effective() then state.set_context_effective(result.context_size) end
-      end
-      if result.alias then state.set_model_display(result.alias) end
-      redraw_statusline()
-    end)
   elseif method == "DISCOVER" then
     log("DISCOVER: " .. vim.json.encode(result))
   elseif method == "GETRUNS" then
@@ -84,36 +76,15 @@ M.handle_response = function(req_meta, result)
         redraw_statusline()
       end
     end)
-  elseif method == "STARTRUN" then
+  elseif method == "RUN/CONFIG" then
     vim.schedule(function()
-      if result.run then
-        state.set_current_run(result.run)
-        redraw_statusline()
-      end
-    end)
-  elseif method == "GETCONTEXT" then
-    vim.schedule(function()
-      if result.effective then
-        state.set_context_effective(result.effective)
-      end
-    end)
-  elseif method == "SETCONTEXTLIMIT" then
-    vim.schedule(function()
-      if result.context_limit then
-        state.set_context_effective(result.context_limit)
-        require("rummy.client").notify("Context: " .. tostring(result.context_limit) .. " tokens")
-      else
-        state.set_context_effective(nil)
-        require("rummy.client").notify("Context: reset to model default")
-      end
+      require("rummy.client").notify("Config updated")
       redraw_statusline()
     end)
-  elseif method == "GETSKILLS" then
-    -- handled via per-request callback
-  elseif method == "FILESTATUS" then
+  elseif method == "GETENTRIES" then
     vim.schedule(function()
       if type(result) ~= "table" then return end
-      local state_map = { full = "active", symbols = "read_only" }
+      local state_map = { full = "active", stored = "ignored" }
       local hud = require("rummy.hud")
       for _, entry in ipairs(result) do
         local vis = state_map[entry.state]
@@ -131,6 +102,8 @@ M.handle_response = function(req_meta, result)
       end
       redraw_statusline()
     end)
+  elseif method == "READ" or method == "STORE" then
+    -- fire-and-forget confirmations
   elseif result.status then
     log("STATUS: " .. tostring(result.status))
     state.set_run_status(result.status)
@@ -190,18 +163,19 @@ M.handle_run_state = function(params)
     safe_echo(state.get_model_display() .. ": " .. state.get_run_status_text())
   end
 
-  -- Toast update entries
+  -- Toast update entries (body replaces value in v2)
   local history = params.history or {}
   for _, item in ipairs(history) do
     if type(item) == "table" then
       local tool = item.tool or (item.path and item.path:match("^(.-)://")) or ""
-      if tool == "update" and item.value and item.value ~= "" then
-        hud.show("󱎘 " .. item.value)
+      local text = item.body or ""
+      if tool == "update" and text ~= "" then
+        hud.show("󱎘 " .. text)
       end
     end
   end
 
-  -- Process proposed items
+  -- Process proposed items (attributes replaces meta in v2)
   local proposed = params.proposed or {}
   for _, item in ipairs(proposed) do
     require("rummy.resolve").process(params.run, item)
