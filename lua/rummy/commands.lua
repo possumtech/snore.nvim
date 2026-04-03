@@ -41,33 +41,7 @@ local function build_request_params(opts)
     params.model = model
   end
 
-  params.projectBufferFiles = client.get_project_buffer_files()
-
   return params
-end
-
-local function list_md_files(dir)
-  if vim.fn.isdirectory(dir) == 0 then
-    require("rummy.client").notify("Directory not found at " .. dir, vim.log.levels.ERROR)
-    return nil, nil
-  end
-  local files = vim.fn.globpath(dir, "*.md", false, true)
-  if #files == 0 then
-    require("rummy.client").notify("No .md files found in " .. dir, vim.log.levels.WARN)
-    return nil, nil
-  end
-  local names = {}
-  local name_to_path = {}
-  for _, f in ipairs(files) do
-    local name = vim.fn.fnamemodify(f, ":t:r")
-    table.insert(names, name)
-    name_to_path[name] = f
-  end
-  return names, name_to_path
-end
-
-local function read_md_file(name_to_path, name)
-  return table.concat(vim.fn.readfile(name_to_path[name]), "\n")
 end
 
 local function needs_model(opts)
@@ -389,63 +363,77 @@ M.setup = function()
   end, {})
 
   vim.api.nvim_create_user_command("RummyPersona", function()
-    local names, name_to_path = list_md_files(require("rummy.config").get("persona_dir"))
-    if not names then return end
-    vim.ui.select(names, { prompt = "Select Rummy Persona:" }, function(choice)
-      if not choice then return end
-      local client = require("rummy.client")
-      local run = client.get_current_run()
-      local text = read_md_file(name_to_path, choice)
-      if run then
-        client.send("run/config", { run = run, persona = text })
+    local client = require("rummy.client")
+    local run = client.get_current_run()
+    if not run then client.notify("No active run", vim.log.levels.WARN); return end
+
+    client.send("listPersonas", {}, false, function(available)
+      if type(available) ~= "table" or #available == 0 then
+        client.notify("No personas found", vim.log.levels.INFO)
+        return
       end
-      client.set_persona_name(choice)
-      client.notify("Persona set to '" .. choice .. "'")
+
+      local names = {}
+      for _, p in ipairs(available) do table.insert(names, p.name) end
+
+      vim.ui.select(names, { prompt = "Select Rummy Persona:" }, function(choice)
+        if not choice then return end
+        client.send("persona/set", { run = run, name = choice })
+        client.set_persona_name(choice)
+        client.notify("Persona set to '" .. choice .. "'")
+      end)
     end)
   end, {})
 
   vim.api.nvim_create_user_command("RummySkill", function(opts)
-    local cfg = require("rummy.config")
     local client = require("rummy.client")
-    local skill_dir = cfg.get("skill_dir")
+    local run = client.get_current_run()
+    if not run then client.notify("No active run", vim.log.levels.WARN); return end
 
     -- Direct add/remove by name
     if opts.args ~= "" then
       local action, name = opts.args:match("^([+-])(.+)$")
       if action and name then
         if action == "+" then
-          client.send("skill/add", { name = name })
+          client.send("skill/add", { run = run, name = name })
           client.notify("Skill added '" .. name .. "'")
         else
-          client.send("skill/remove", { name = name })
+          client.send("skill/remove", { run = run, name = name })
           client.notify("Skill removed '" .. name .. "'")
         end
         return
       end
     end
 
-    -- Picker: query server for active skills, then show toggle UI
-    local names, name_to_path = list_md_files(skill_dir)
-    if not names then return end
+    -- Fetch available skills from server, then query active for toggle UI
+    client.send("listSkills", {}, false, function(available)
+      if type(available) ~= "table" or #available == 0 then
+        client.notify("No skills found", vim.log.levels.INFO)
+        return
+      end
 
-    client.query_skills(function(active_list)
-      local active_set = {}
-      for _, s in ipairs(active_list or {}) do active_set[s] = true end
+      client.query_skills(function(active_list)
+        local active_set = {}
+        for _, s in ipairs(active_list or {}) do active_set[s.name] = true end
 
-      vim.ui.select(names, {
-        prompt = "Toggle Rummy Skill:",
-        format_item = function(name)
-          return (active_set[name] and "[+] " or "[ ] ") .. name
-        end,
-      }, function(choice)
-        if not choice then return end
-        if active_set[choice] then
-          client.send("skill/remove", { name = choice })
-          client.notify("Skill removed '" .. choice .. "'")
-        else
-          client.send("skill/add", { name = choice })
-          client.notify("Skill added '" .. choice .. "'")
-        end
+        local names = {}
+        for _, s in ipairs(available) do table.insert(names, s.name) end
+
+        vim.ui.select(names, {
+          prompt = "Toggle Rummy Skill:",
+          format_item = function(name)
+            return (active_set[name] and "[+] " or "[ ] ") .. name
+          end,
+        }, function(choice)
+          if not choice then return end
+          if active_set[choice] then
+            client.send("skill/remove", { run = run, name = choice })
+            client.notify("Skill removed '" .. choice .. "'")
+          else
+            client.send("skill/add", { run = run, name = choice })
+            client.notify("Skill added '" .. choice .. "'")
+          end
+        end)
       end)
     end)
   end, { nargs = "?" })

@@ -11,7 +11,6 @@ local function wizard_send(prompt, path, buf)
   local params = {
     prompt = prompt,
     model = state.model,
-    projectBufferFiles = { path },
   }
   if state.run then params.run = state.run end
   client.send("act", params, false, function(result)
@@ -226,6 +225,18 @@ M.summon = function()
 
     local path = get_rel_path(buf)
     client.send("read", { path = path, persist = true })
+
+    -- Pre-create the run so statusbar lights up immediately
+    client.send("startRun", { model = model_alias }, false, function(result)
+      if not result.run then return end
+      client.set_current_run(result.run)
+      local st = enchanted[buf]
+      if st then
+        st.run = result.run
+        -- Fire first turn
+        vim.api.nvim_buf_call(buf, function() vim.cmd("silent write") end)
+      end
+    end)
 
     local group = vim.api.nvim_create_augroup("RummyWizard_" .. buf, { clear = true })
     vim.api.nvim_create_autocmd("BufWritePost", {

@@ -83,33 +83,18 @@ M.context_reset = function()
   M.notify("Context: reset to model default")
 end
 
--- Skills: pending server confirmation on v2 interface
+-- Skills: per-run, server loads from config dir
 M.query_skills = function(callback)
-  M.send("getSkills", {}, false, function(result)
+  local run = state.get_current_run()
+  if not run then
+    if callback then callback({}) end
+    return
+  end
+  M.send("getSkills", { run = run }, false, function(result)
     if type(result) == "table" and callback then
       callback(result)
     end
   end)
-end
-
--- ── Buffer file list ────────────────────────────────────────────────
-
-M.get_project_buffer_files = function()
-  local project_path = state.get_project_path()
-  if not project_path then return {} end
-  local files = {}
-  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
-    if vim.api.nvim_buf_is_loaded(buf) then
-      local name = vim.api.nvim_buf_get_name(buf)
-      local stat = name ~= "" and vim.loop.fs_stat(name)
-      if stat and stat.type == "file" then
-        if not name:match("Rummy History$") and state.is_project_file(name) then
-          table.insert(files, state.get_relative_path(name))
-        end
-      end
-    end
-  end
-  return files
 end
 
 -- ── Autocmds ────────────────────────────────────────────────────────
