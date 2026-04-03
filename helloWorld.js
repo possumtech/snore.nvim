@@ -1,6 +1,5 @@
-console.log("The answer to life is " + answer());
+console.log(fibonacciSequence());
 
-
-function answer() {
-	return 42;
+function fibonacciSequence() {
+:AI[]
 }

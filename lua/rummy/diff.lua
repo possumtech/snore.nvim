@@ -55,47 +55,36 @@ local function resolve(finding, action)
   client.send("run/resolve", { run = run, resolution = { path = finding.key, action = action } })
 end
 
-local function apply_patch_to_file(finding)
+local function apply_to_file(finding)
   local file_path = finding.file
   local abs_path = vim.fn.fnamemodify(file_path, ":p")
-  local patch_text = finding.patch
 
-  -- Read original content
   local original = ""
   if vim.fn.filereadable(abs_path) == 1 then
-    local lines = vim.fn.readfile(abs_path)
-    original = table.concat(lines, "\n") .. "\n"
+    original = table.concat(vim.fn.readfile(abs_path), "\n") .. "\n"
   end
 
-  -- Apply patch
-  local new_content, err = patch_mod.apply_patch(original, patch_text)
+  local new_content, err = patch_mod.apply_patch(original, finding.patch)
   if not new_content then
     log("PATCH FAILED: " .. tostring(err))
     require("rummy.client").notify("Patch failed for " .. file_path .. ": " .. tostring(err), vim.log.levels.ERROR)
     return false
   end
 
-  -- Write to file
   local new_lines = vim.split(new_content, "\n")
   if #new_lines > 0 and new_lines[#new_lines] == "" then
     table.remove(new_lines)
   end
 
-  -- Ensure parent directory exists
-  local dir = vim.fn.fnamemodify(abs_path, ":h")
-  vim.fn.mkdir(dir, "p")
+  vim.fn.mkdir(vim.fn.fnamemodify(abs_path, ":h"), "p")
 
-  local write_ok = vim.fn.writefile(new_lines, abs_path)
-  if write_ok ~= 0 then
+  if vim.fn.writefile(new_lines, abs_path) ~= 0 then
     error("Failed to write " .. abs_path)
   end
 
-  -- Reload buffer if open
   local bufnr = vim.fn.bufnr(abs_path)
   if bufnr ~= -1 then
-    vim.api.nvim_buf_call(bufnr, function()
-      vim.cmd("edit!")
-    end)
+    vim.api.nvim_buf_call(bufnr, function() vim.cmd("edit!") end)
   end
 
   log("APPLIED: " .. file_path)
@@ -115,7 +104,7 @@ local function show_current()
     original_lines = vim.fn.readfile(abs_path)
   end
 
-  -- Compute proposed content by applying patch
+  -- Apply udiff to get proposed content
   local original_content = table.concat(original_lines, "\n") .. "\n"
   local new_content, err = patch_mod.apply_patch(original_content, finding.patch)
   local proposed_lines
@@ -125,7 +114,7 @@ local function show_current()
       table.remove(proposed_lines)
     end
   else
-    proposed_lines = vim.split(finding.patch, "\n")
+    proposed_lines = vim.split(finding.patch or "", "\n")
     require("rummy.client").notify("Patch preview failed: " .. tostring(err), vim.log.levels.WARN)
   end
 
@@ -206,14 +195,14 @@ M.push = function(params)
   table.insert(pending, finding)
 
   if yolo then
-    local ok = apply_patch_to_file(finding)
+    local ok = apply_to_file(finding)
     resolve(finding, ok and "accept" or "reject")
     require("rummy.client").notify("[yolo] " .. (ok and "Applied" or "Failed") .. " " .. tostring(finding.file))
     return
   end
 
   if require("rummy.wizard").should_auto_accept(finding.file) then
-    local ok = apply_patch_to_file(finding)
+    local ok = apply_to_file(finding)
     resolve(finding, ok and "accept" or "reject")
     if ok then require("rummy.wizard").on_edit_accepted(finding.file) end
     return
@@ -251,7 +240,7 @@ M.accept = function()
     log("ACCEPTED (proposal): " .. finding.file)
     resolve(finding, "accept")
   else
-    local ok = apply_patch_to_file(finding)
+    local ok = apply_to_file(finding)
     resolve(finding, ok and "accept" or "reject")
   end
 
@@ -272,7 +261,7 @@ M.accept_edits = function()
     log("ACCEPTED (edited): " .. finding.file)
     resolve(finding, "accept")
   else
-    local ok = apply_patch_to_file(finding)
+    local ok = apply_to_file(finding)
     resolve(finding, ok and "accept" or "reject")
   end
 

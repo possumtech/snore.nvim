@@ -154,7 +154,7 @@ M.init_project = function()
   local project_path = vim.fn.fnamemodify(vim.fn.getcwd(), ":p")
   state.set_project_path(project_path)
   M.send("init", {
-    name = vim.fn.fnamemodify(project_path, ":t"),
+    name = vim.fn.fnamemodify(project_path, ":p:h:t"),
     projectRoot = project_path,
   })
 end
