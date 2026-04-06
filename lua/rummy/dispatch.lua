@@ -103,7 +103,7 @@ M.handle_response = function(req_meta, result)
       end
       redraw_statusline()
     end)
-  elseif method == "READ" or method == "STORE" then
+  elseif method == "GET" or method == "STORE" then
     -- fire-and-forget confirmations
   elseif result.status then
     log("STATUS: " .. tostring(result.status))

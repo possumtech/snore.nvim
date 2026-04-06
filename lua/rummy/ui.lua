@@ -216,9 +216,14 @@ M.render_run_detail = function(detail)
     M.toggle()
   end
 
-  -- Folding
+  -- Folding and scroll
   if win_id and vim.api.nvim_win_is_valid(win_id) then
     vim.api.nvim_win_set_config(win_id, { title = " " .. tostring(detail.run) .. " ", title_pos = "center" })
+
+    -- Skip scroll/fold manipulation if user is in visual mode (reading)
+    local mode = vim.fn.mode()
+    if mode:match("[vV\22]") then return end
+
     vim.api.nvim_win_call(win_id, function()
       vim.wo.foldmethod = "expr"
       vim.wo.foldexpr = "v:lua.RummyFoldExpr(v:lnum)"
@@ -226,9 +231,11 @@ M.render_run_detail = function(detail)
       vim.cmd("normal! zx")
       vim.cmd("normal! zM")
 
+      -- Open the run header
       vim.api.nvim_win_set_cursor(0, { 1, 0 })
       vim.cmd("normal! zv")
 
+      -- Open sections marked as expanded
       for _, range in ipairs(open_ranges) do
         if range[1] >= 1 and range[1] <= vim.api.nvim_buf_line_count(buf) then
           vim.api.nvim_win_set_cursor(0, { range[1], 0 })
@@ -236,7 +243,10 @@ M.render_run_detail = function(detail)
         end
       end
 
-      vim.api.nvim_win_set_cursor(0, { 1, 0 })
+      -- Scroll to bottom (latest content)
+      local last = vim.api.nvim_buf_line_count(buf)
+      vim.api.nvim_win_set_cursor(0, { last, 0 })
+      vim.cmd("normal! zv")
     end)
   end
 end

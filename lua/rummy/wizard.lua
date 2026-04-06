@@ -224,7 +224,7 @@ M.summon = function()
     client.mark_interacted()
 
     local path = get_rel_path(buf)
-    client.send("read", { path = path, persist = true })
+    client.send("get", { path = path, persist = true })
 
     -- Pre-create the run so statusbar lights up immediately
     client.send("startRun", { model = model_alias }, false, function(result)
