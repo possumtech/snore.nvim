@@ -1,10 +1,11 @@
 local M = {}
 
 local status_icons = {
-  thinking = "󰔟",
-  processing = "󱎘",
-  retrying = "",
-  completed = "󰄬",
+  thinking = "◌",
+  processing = "◉",
+  retrying = "↻",
+  completed = "✓",
+  disconnected = "✗",
 }
 
 local visibility_hls = {

@@ -62,6 +62,7 @@ M.handle_response = function(req_meta, result)
     vim.schedule(function()
       if type(result) ~= "table" then return end
       if result.run then state.set_current_run(result.run) end
+      if result.model then state.set_run_model(result.model) end
       if result.status then state.set_run_status(result.status) end
       if result.turn then state.set_run_turn(result.turn) end
       redraw_statusline()
@@ -147,6 +148,7 @@ M.handle_run_state = function(params)
   if tel.cost then state.set_run_cost(tel.cost) end
   if tel.modelAlias and tel.modelAlias ~= "" then
     state.set_model_display(tel.modelAlias)
+    state.set_run_model(tel.modelAlias)
   end
   if tel.context_size then
     state.set_context_max(tel.context_size)
@@ -159,7 +161,7 @@ M.handle_run_state = function(params)
   redraw_statusline()
 
   if state.get_run_status_text() then
-    hud.show("󰄬 " .. state.get_run_status_text())
+    hud.show("✓ " .. state.get_run_status_text())
     safe_echo(state.get_model_display() .. ": " .. state.get_run_status_text())
   end
 
@@ -170,7 +172,7 @@ M.handle_run_state = function(params)
       local tool = item.tool or (item.path and item.path:match("^(.-)://")) or ""
       local text = item.body or ""
       if tool == "update" and text ~= "" then
-        hud.show("󱎘 " .. text)
+        hud.show("◉ " .. text)
       end
     end
   end
@@ -215,7 +217,7 @@ M.handle_run_progress = function(params)
     redraw_statusline()
 
     local hud = require("rummy.hud")
-    local status_icon = ({ thinking = "󰔟", processing = "󱎘", retrying = "" })[status] or ""
+    local status_icon = ({ thinking = "◌", processing = "◉", retrying = "↻" })[status] or ""
     local vtext = status_icon .. " " .. state.get_model_display()
     if seq then vtext = vtext .. " [" .. tostring(seq) .. "]" end
     for _, buf in ipairs(vim.api.nvim_list_bufs()) do
@@ -235,7 +237,7 @@ M.handle_error = function(payload)
     state.set_run_status("error")
     state.set_run_status_text(tostring(payload.error.message))
     local msg = state.get_model_display() .. " Error: " .. state.get_run_status_text()
-    require("rummy.hud").show(" " .. msg)
+    require("rummy.hud").show("✗ " .. msg)
     safe_echo(msg, "ErrorMsg")
     redraw_statusline()
   end)

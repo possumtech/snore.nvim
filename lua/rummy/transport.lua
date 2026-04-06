@@ -92,11 +92,18 @@ local function start_background_job()
       background_job = nil
       is_initialized = false
       init_pending = false
-      if code and code ~= 0 and code ~= 143 and code ~= 129 then
-        vim.schedule(function()
+      vim.schedule(function()
+        if code and code ~= 0 and code ~= 143 and code ~= 129 then
           M.log("Background process exited with code " .. tostring(code) .. " — will reconnect on next command")
-        end)
-      end
+          state.set_run_status("disconnected")
+          state.set_run_status_text("Server disconnected")
+          vim.notify("Rummy: disconnected — will reconnect on next command", vim.log.levels.WARN)
+        else
+          state.set_run_status(nil)
+          state.set_run_status_text(nil)
+        end
+        vim.cmd("redrawstatus")
+      end)
     end,
   })
   background_job:start()

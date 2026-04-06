@@ -182,6 +182,18 @@ local function handle_ask_user(run, path, meta)
       end
     end
   end
+
+  if #options == 0 then
+    -- No options — just ask the question, free response
+    enqueue(function(done)
+      vim.ui.input({ prompt = get_display() .. ": " .. question .. " " }, function(input)
+        if input then send_resolve(run, path, "accept", { output = input }) end
+        done()
+      end)
+    end)
+    return
+  end
+
   table.insert(options, "Other - Free Response")
 
   enqueue(function(done)

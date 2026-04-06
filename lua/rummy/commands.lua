@@ -36,7 +36,7 @@ local function build_request_params(opts)
 
   if opts.fork then params.fork = true end
 
-  local model = client.consume_selected_model()
+  local model = client.consume_selected_model() or client.get_run_model()
   if model then
     params.model = model
   end
@@ -46,13 +46,13 @@ end
 
 local function needs_model(opts)
   local client = require("rummy.client")
-  local has_run = client.get_current_run()
   local has_model = client.consume_selected_model()
   if has_model then
-    client.set_selected_model(has_model) -- put it back, build_request_params will consume it
+    client.set_selected_model(has_model)
     return false
   end
-  return not has_run or opts.reset or opts.fork
+  if client.get_run_model() then return false end
+  return true
 end
 
 local function format_model_tokens(n)
@@ -94,6 +94,7 @@ M.pick_model_then = function(callback)
     if not choice then return end
     local alias = alias_map[choice]
     client.set_selected_model(alias)
+    client.set_run_model(alias)
     callback(alias)
   end)
 end

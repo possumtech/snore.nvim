@@ -42,6 +42,7 @@ M.get_model_display = function() return current_run or model_display end
 M.set_model_display = function(d) model_display = d end
 M.get_available_models = function() return available_models end
 M.set_available_models = function(m) available_models = m end
+M.get_selected_model = function() return selected_model end
 M.set_selected_model = function(model)
   selected_model = model
   if model then model_display = tostring(model) end
@@ -53,8 +54,11 @@ M.consume_selected_model = function()
 end
 
 -- Run
+local run_model = nil
 M.get_current_run = function() return current_run end
 M.set_current_run = function(rid) current_run = rid end
+M.get_run_model = function() return run_model end
+M.set_run_model = function(m) run_model = m end
 M.get_run_status = function() return run_status end
 M.set_run_status = function(s) run_status = s end
 M.get_run_turn = function() return run_turn end
@@ -67,6 +71,7 @@ M.get_run_cost = function() return run_cost end
 M.set_run_cost = function(c) run_cost = c end
 
 M.reset_run_stats = function()
+  run_model = nil
   run_status = nil
   run_turn = nil
   run_status_text = nil
