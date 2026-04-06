@@ -28,11 +28,8 @@ local function build_request_params(opts)
     params.noContext = true
   end
 
-  if opts.reset then
-    params.reset = true
-  elseif not opts.noContext and not opts.bang then
-    params.run = client.get_current_run()
-  end
+  local run = client.get_current_run()
+  if run then params.run = run end
 
   if opts.fork then params.fork = true end
 
@@ -45,6 +42,7 @@ local function build_request_params(opts)
 end
 
 local function needs_model(opts)
+  if opts.reset then return true end
   local client = require("rummy.client")
   local has_model = client.consume_selected_model()
   if has_model then
@@ -71,7 +69,7 @@ M.format_model_option = function(_, m)
   return name
 end
 
-M.pick_model_then = function(callback)
+M.pick_model_then = function(callback, force_new)
   local client = require("rummy.client")
   local models = client.get_available_models()
   if #models == 0 then
@@ -95,6 +93,21 @@ M.pick_model_then = function(callback)
     local alias = alias_map[choice]
     client.set_selected_model(alias)
     client.set_run_model(alias)
+
+    local run = client.get_current_run()
+    if run and not force_new then
+      -- Hot-swap model on existing run
+      client.send("run/config", { run = run, model = alias })
+    else
+      -- Create a new run
+      client.send("startRun", { model = alias }, false, function(result)
+        if result.run then
+          client.set_current_run(result.run)
+          vim.cmd("redrawstatus")
+        end
+      end)
+    end
+
     callback(alias)
   end)
 end
@@ -104,7 +117,7 @@ M.ask = function(opts)
     M.pick_model_then(function()
       local params = build_request_params(opts)
       require("rummy.client").send("ask", params)
-    end)
+    end, opts.reset)
   else
     local params = build_request_params(opts)
     require("rummy.client").send("ask", params)
@@ -116,7 +129,7 @@ M.act = function(opts)
     M.pick_model_then(function()
       local params = build_request_params(opts)
       require("rummy.client").send("act", params)
-    end)
+    end, opts.reset)
   else
     local params = build_request_params(opts)
     require("rummy.client").send("act", params)
@@ -282,45 +295,24 @@ M.setup = function()
 
   vim.api.nvim_create_user_command("RummyModel", function(opts)
     local client = require("rummy.client")
-
-    local function select_model(model_val, display)
-      client.set_selected_model(model_val)
-      require("rummy.client").notify("Next request will start a new run with " .. display, vim.log.levels.INFO)
-    end
-
     if opts.args ~= "" then
-      select_model(opts.args, opts.args)
+      client.set_selected_model(opts.args)
+      client.set_run_model(opts.args)
+      local run = client.get_current_run()
+      if run then
+        client.send("run/config", { run = run, model = opts.args })
+      else
+        client.send("startRun", { model = opts.args }, false, function(result)
+          if result.run then
+            client.set_current_run(result.run)
+            vim.cmd("redrawstatus")
+          end
+        end)
+      end
+      client.notify("Model: " .. opts.args)
       return
     end
-
-    local models = client.get_available_models()
-
-    if #models == 0 then
-      client.send("getModels", {})
-      local ok = vim.wait(3000, function() return #client.get_available_models() > 0 end, 50)
-      if not ok then
-        require("rummy.client").notify("No models available. Try RummyInit first.", vim.log.levels.WARN)
-        return
-      end
-      models = client.get_available_models()
-    end
-
-    local options = {}
-    local label_to_val = {}
-    for _, m in ipairs(models) do
-      local label = m.display or m.alias or m.actual
-      local val = m.alias or m.actual
-      table.insert(options, label)
-      label_to_val[label] = val
-    end
-
-    vim.ui.select(options, {
-      prompt = "Select Rummy Model:",
-    }, function(choice)
-      if choice then
-        select_model(label_to_val[choice], choice)
-      end
-    end)
+    M.pick_model_then(function() end)
   end, { nargs = "?" })
 
   vim.api.nvim_create_user_command("RummyFiles", function()

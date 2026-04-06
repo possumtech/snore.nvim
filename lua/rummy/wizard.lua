@@ -226,17 +226,21 @@ M.summon = function()
     local path = get_rel_path(buf)
     client.send("get", { path = path, persist = true })
 
-    -- Pre-create the run so statusbar lights up immediately
-    client.send("startRun", { model = model_alias }, false, function(result)
-      if not result.run then return end
-      client.set_current_run(result.run)
-      local st = enchanted[buf]
-      if st then
-        st.run = result.run
-        -- Fire first turn
-        vim.api.nvim_buf_call(buf, function() vim.cmd("silent write") end)
+    -- pick_model_then already created a run via startRun
+    -- Wait for it, then fire first turn
+    local function try_fire()
+      local run = client.get_current_run()
+      if run then
+        local st = enchanted[buf]
+        if st then
+          st.run = run
+          vim.api.nvim_buf_call(buf, function() vim.cmd("silent write") end)
+        end
+      else
+        vim.defer_fn(try_fire, 100)
       end
-    end)
+    end
+    try_fire()
 
     local group = vim.api.nvim_create_augroup("RummyWizard_" .. buf, { clear = true })
     vim.api.nvim_create_autocmd("BufWritePost", {

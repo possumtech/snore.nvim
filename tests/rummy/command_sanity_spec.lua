@@ -154,10 +154,15 @@ describe("command sanity", function()
       assert.are.equals("hello world", last_sent().params.prompt)
     end)
 
-    it("RummyAskNew sends ask with reset", function()
+    it("RummyAskNew creates new run then sends ask", function()
       vim.cmd("RummyAskNew hello")
+      -- startRun is sent first, then ask
+      local found_start = false
+      for _, s in ipairs(sent) do
+        if s.method == "startRun" then found_start = true end
+      end
+      assert.is_true(found_start, "Expected startRun call")
       assert.are.equals("ask", last_sent().method)
-      assert.is_true(last_sent().params.reset)
     end)
 
     it("RummyAskDumb sends ask with noContext", function()
@@ -178,10 +183,14 @@ describe("command sanity", function()
       assert.are.equals("fix the bug", last_sent().params.prompt)
     end)
 
-    it("RummyActNew sends act with reset", function()
+    it("RummyActNew creates new run then sends act", function()
       vim.cmd("RummyActNew fix")
+      local found_start = false
+      for _, s in ipairs(sent) do
+        if s.method == "startRun" then found_start = true end
+      end
+      assert.is_true(found_start, "Expected startRun call")
       assert.are.equals("act", last_sent().method)
-      assert.is_true(last_sent().params.reset)
     end)
 
     it("RummyActDumb sends act with noContext", function()
@@ -260,8 +269,7 @@ describe("command sanity", function()
       assert.is_not_nil(notifications[1].msg:match("sonnet"))
     end)
 
-    it("RummyModel picker uses display field from canonical schema", function()
-      -- Inject models in canonical schema
+    it("RummyModel picker uses display field and hot-swaps on existing run", function()
       local original_get = client.get_available_models
       client.get_available_models = function()
         return {
@@ -280,7 +288,12 @@ describe("command sanity", function()
 
       assert.are.equals("Sonnet 4", picked_items[1])
       assert.are.equals("Opus 4", picked_items[2])
-      assert.is_not_nil(notifications[1].msg:match("Sonnet 4"))
+      -- Has current run, so should hot-swap via run/config
+      local found_config = false
+      for _, s in ipairs(sent) do
+        if s.method == "run/config" and s.params.model then found_config = true end
+      end
+      assert.is_true(found_config, "Expected run/config call with model")
 
       client.get_available_models = original_get
     end)
@@ -416,16 +429,24 @@ describe("command sanity", function()
       assert.are.equals("act", last_sent().method)
     end)
 
-    it("AI ?? routes to ask with reset", function()
+    it("AI ?? routes to ask with new run", function()
       vim.cmd("AI ?? fresh start")
+      local found_start = false
+      for _, s in ipairs(sent) do
+        if s.method == "startRun" then found_start = true end
+      end
+      assert.is_true(found_start, "Expected startRun call")
       assert.are.equals("ask", last_sent().method)
-      assert.is_true(last_sent().params.reset)
     end)
 
-    it("AI :: routes to act with reset", function()
+    it("AI :: routes to act with new run", function()
       vim.cmd("AI :: fresh fix")
+      local found_start = false
+      for _, s in ipairs(sent) do
+        if s.method == "startRun" then found_start = true end
+      end
+      assert.is_true(found_start, "Expected startRun call")
       assert.are.equals("act", last_sent().method)
-      assert.is_true(last_sent().params.reset)
     end)
 
     it("AI ??? routes to ask with noContext", function()
