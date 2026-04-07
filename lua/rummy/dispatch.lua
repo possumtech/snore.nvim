@@ -85,10 +85,10 @@ M.handle_response = function(req_meta, result)
   elseif method == "GETENTRIES" then
     vim.schedule(function()
       if type(result) ~= "table" then return end
-      local state_map = { full = "active", stored = "ignored" }
+      local fidelity_map = { full = "active", summary = "active", index = "active", stored = "ignored" }
       local hud = require("rummy.hud")
       for _, entry in ipairs(result) do
-        local vis = state_map[entry.state]
+        local vis = fidelity_map[entry.fidelity]
         if vis then
           local path = entry.path
           for _, buf in ipairs(vim.api.nvim_list_bufs()) do
