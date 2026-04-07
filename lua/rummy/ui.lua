@@ -218,7 +218,7 @@ M.render_run_detail = function(detail)
 
   -- Folding and scroll
   if win_id and vim.api.nvim_win_is_valid(win_id) then
-    vim.api.nvim_win_set_config(win_id, { title = " " .. tostring(detail.run) .. " ", title_pos = "center" })
+    vim.api.nvim_win_set_config(win_id, { title = " Rummy ", title_pos = "center" })
 
     -- Skip scroll/fold manipulation if user is in visual mode (reading)
     local mode = vim.fn.mode()
@@ -283,8 +283,7 @@ end
 
 M.update_title = function()
   if win_id and vim.api.nvim_win_is_valid(win_id) then
-    local display = client.get_model_display()
-    vim.api.nvim_win_set_config(win_id, { title = " " .. tostring(display) .. " ", title_pos = "center" })
+    vim.api.nvim_win_set_config(win_id, { title = " Rummy ", title_pos = "center" })
   end
 end
 
@@ -316,7 +315,7 @@ M.toggle = function()
   win_id = vim.api.nvim_open_win(bufnr, true, {
     relative = "editor", width = width, height = height,
     row = math.floor((vim.o.lines - height) / 2), col = math.floor((vim.o.columns - width) / 2),
-    style = "minimal", border = "rounded", title = " " .. tostring(display) .. " ", title_pos = "center",
+    style = "minimal", border = "rounded", title = " Rummy ", title_pos = "center",
   })
   vim.api.nvim_set_option_value("foldmethod", "expr", { win = win_id })
   vim.api.nvim_set_option_value("foldexpr", "v:lua.RummyFoldExpr(v:lnum)", { win = win_id })

@@ -51,45 +51,36 @@ M.text = function()
   local alias = client.get_model_display()
 
   local wizard = require("rummy.wizard").is_enchanted()
-  if not wizard and not client.has_interacted() and not client.get_current_run() then
+  if not wizard and not client.get_current_run() then
     return ""
   end
 
-  local identity = ""
-  if persona then identity = persona .. ":" end
+  local identity = "⚡"
+  if persona then identity = identity .. persona .. ":" end
   identity = identity .. alias
   table.insert(parts, identity)
-
-  -- Only show run details if there's an active run
-  if not client.get_current_run() then
-    return table.concat(parts, "  ")
-  end
 
   -- [Turn] Icon
   local turn = client.get_run_turn()
   local status = client.get_run_status()
-  if turn then
-    table.insert(parts, "[" .. tostring(turn) .. "]" .. (status_icons[status] or ""))
-  end
+  table.insert(parts, "[" .. tostring(turn or 0) .. "]" .. (status_icons[status] or ""))
 
   -- Tokens
   local tokens_in, tokens_out = client.get_run_tokens()
-  if tokens_in > 0 or tokens_out > 0 then
-    table.insert(parts, "↓" .. format_tokens(tokens_in) .. " ↑" .. format_tokens(tokens_out))
-  end
+  table.insert(parts, "↓" .. format_tokens(tokens_in) .. " ↑" .. format_tokens(tokens_out))
 
   -- Cost
   local cost = client.get_run_cost()
-  if cost then
-    table.insert(parts, "$" .. string.format("%.4f", cost))
-  end
+  table.insert(parts, "$" .. string.format("%.4f", cost or 0))
 
   -- Context usage
   local ctx_max = client.get_context_max()
-  if ctx_max and ctx_max > 0 then
-    local ctx_eff = client.get_context_effective() or ctx_max
+  local ctx_eff = client.get_context_effective() or ctx_max
+  if ctx_eff and ctx_eff > 0 then
     local pct = math.floor(tokens_in / ctx_eff * 100 + 0.5)
-    table.insert(parts, "🧠[" .. pct .. "% of " .. format_tokens(ctx_eff) .. "]")
+    table.insert(parts, "⊞[" .. pct .. "% of " .. format_tokens(ctx_eff) .. "]")
+  else
+    table.insert(parts, "⊞[0%]")
   end
 
   -- Wizard
