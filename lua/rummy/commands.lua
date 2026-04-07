@@ -228,8 +228,8 @@ M.setup = function()
       client.notify("Usage: RummyRename <name>", vim.log.levels.ERROR)
       return
     end
-    if not new_name:match("^[a-z0-9_]+$") or #new_name > 20 then
-      client.notify("Name must be [a-z0-9_], max 20 chars", vim.log.levels.ERROR)
+    if not new_name:match("^[a-zA-Z0-9_]+$") or #new_name > 20 then
+      client.notify("Name must be [a-zA-Z0-9_], max 20 chars", vim.log.levels.ERROR)
       return
     end
     client.send("run/rename", { run = run, name = new_name })
