@@ -34,9 +34,7 @@ local function build_request_params(opts)
   if opts.fork then params.fork = true end
 
   local model = client.consume_selected_model() or client.get_run_model()
-  if model then
-    params.model = model
-  end
+  params.model = model
 
   return params
 end

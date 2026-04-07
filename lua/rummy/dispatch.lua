@@ -41,9 +41,9 @@ M.handle_response = function(req_meta, result)
       for _, r in ipairs(result) do
         local alias = r.run or r
         local turn = r.turn or "?"
-        local status = r.status or "?"
+        local status = r.status or 0
         local summary = r.summary or ""
-        local label = alias .. " → Turn " .. tostring(turn) .. ": " .. status
+        local label = alias .. " → Turn " .. tostring(turn) .. ": " .. tostring(status)
         if summary ~= "" then
           label = label .. " — " .. summary:sub(1, 60)
         end
@@ -114,13 +114,13 @@ M.handle_response = function(req_meta, result)
       redraw_statusline()
       require("rummy.ui").on_run_state(state.get_current_run(), result)
     end)
-    if result.status == "proposed" then
+    if result.status == 202 then
       vim.schedule(function()
         vim.notify(string.format("%s: findings to resolve", state.get_model_display()), vim.log.levels.INFO)
       end)
-    elseif result.status == "error" then
+    elseif result.status and result.status >= 400 then
       local turn_id = result.turn or result.sequence
-      local msg = string.format("%s: %s (Turn %s)", state.get_model_display(), result.status, tostring(turn_id))
+      local msg = string.format("%s: %d (Turn %s)", state.get_model_display(), result.status, tostring(turn_id))
       vim.schedule(function() vim.notify(msg, vim.log.levels.ERROR) end)
     end
   end
@@ -234,7 +234,7 @@ M.handle_error = function(payload)
     if tostring(payload.error.message):match("Connection") then
       require("rummy.transport").reset_connection()
     end
-    state.set_run_status("error")
+    state.set_run_status(500)
     state.set_run_status_text(tostring(payload.error.message))
     local msg = state.get_model_display() .. " Error: " .. state.get_run_status_text()
     require("rummy.hud").show("✗ " .. msg)

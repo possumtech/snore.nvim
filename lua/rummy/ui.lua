@@ -172,7 +172,7 @@ M.render_run_detail = function(detail)
 
       local title = tostring(scheme)
       if turn ~= "" then title = title .. " [" .. tostring(turn) .. "]" end
-      if status ~= "" and status ~= "info" then title = title .. " (" .. status .. ")" end
+      if status ~= "" and status ~= 200 then title = title .. " (" .. tostring(status) .. ")" end
 
       local preview = ""
       if not is_empty(h.body) then
@@ -307,11 +307,15 @@ M.toggle = function()
   if win_id and vim.api.nvim_win_is_valid(win_id) then
     vim.api.nvim_win_close(win_id, true)
     win_id = nil
+    if refresh_timer then
+      refresh_timer:stop()
+      refresh_timer:close()
+      refresh_timer = nil
+    end
     return
   end
   ensure_buffer()
   local width, height = math.floor(vim.o.columns * 0.8), math.floor(vim.o.lines * 0.8)
-  local display = client.get_model_display()
   win_id = vim.api.nvim_open_win(bufnr, true, {
     relative = "editor", width = width, height = height,
     row = math.floor((vim.o.lines - height) / 2), col = math.floor((vim.o.columns - width) / 2),

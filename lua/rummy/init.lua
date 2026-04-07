@@ -8,27 +8,9 @@ M.setup = function(opts)
   require("rummy.statusline").setup_highlights()
   require("rummy.hud").setup_highlights()
 
-  -- Auto-load persona from config
-  local persona_name = cfg.get("persona")
-  if persona_name then
-    local path = cfg.get("persona_dir") .. "/" .. persona_name .. ".md"
-    if vim.fn.filereadable(path) == 1 then
-      local content = table.concat(vim.fn.readfile(path), "\n")
-      local client = require("rummy.client")
-      client.send("persona", { text = content })
-      client.set_persona_name(persona_name)
-    end
-  end
-
-  -- Auto-load skills from config
-  local skill_names = cfg.get("skills")
-  if skill_names and #skill_names > 0 then
-    local skill_dir = cfg.get("skill_dir")
-    local client = require("rummy.client")
-    for _, name in ipairs(skill_names) do
-      client.send("skill/add", { name = name })
-    end
-  end
+  -- Persona and skills are per-run in v2.
+  -- Auto-load is deferred to first run creation.
+  -- Config values (persona, skills) are read by commands when a run starts.
 end
 
 M.apply_default_keymaps = function()

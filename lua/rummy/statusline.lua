@@ -1,11 +1,18 @@
 local M = {}
 
 local status_icons = {
+  -- Progress statuses (from run/progress events)
   thinking = "◌",
   processing = "◉",
   retrying = "↻",
-  completed = "✓",
   disconnected = "✗",
+  -- HTTP status codes (from run status)
+  [100] = "◌",  -- queued
+  [102] = "◉",  -- running
+  [200] = "✓",  -- completed
+  [202] = "⏳", -- proposed
+  [499] = "✗",  -- aborted
+  [500] = "✗",  -- failed
 }
 
 local visibility_hls = {

@@ -227,7 +227,8 @@ M.summon = function()
     client.send("get", { path = path, persist = true })
 
     -- pick_model_then already created a run via startRun
-    -- Wait for it, then fire first turn
+    -- Wait for it (max 3s), then fire first turn
+    local retries = 0
     local function try_fire()
       local run = client.get_current_run()
       if run then
@@ -236,8 +237,11 @@ M.summon = function()
           st.run = run
           vim.api.nvim_buf_call(buf, function() vim.cmd("silent write") end)
         end
-      else
+      elseif retries < 30 then
+        retries = retries + 1
         vim.defer_fn(try_fire, 100)
+      else
+        client.notify("Wizard: run creation timed out", vim.log.levels.ERROR)
       end
     end
     try_fire()
