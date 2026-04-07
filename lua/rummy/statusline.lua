@@ -80,11 +80,12 @@ M.text = function()
   local cost = client.get_run_cost()
   table.insert(parts, "$" .. string.format("%.4f", cost or 0))
 
-  -- Context usage
+  -- Context usage (per-turn tokens vs context window)
   local ctx_max = client.get_context_max()
   local ctx_eff = client.get_context_effective() or ctx_max
+  local ctx_used = client.get_turn_tokens() or 0
   if ctx_eff and ctx_eff > 0 then
-    local pct = math.floor(tokens_in / ctx_eff * 100 + 0.5)
+    local pct = math.floor(ctx_used / ctx_eff * 100 + 0.5)
     table.insert(parts, "⊞[" .. pct .. "% of " .. format_tokens(ctx_eff) .. "]")
   else
     table.insert(parts, "⊞[0%]")

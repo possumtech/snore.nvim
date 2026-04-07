@@ -14,6 +14,7 @@ local run_turn = nil
 local run_status_text = nil
 local run_tokens_in = 0
 local run_tokens_out = 0
+local turn_tokens = 0
 local run_cost = nil
 local context_effective = nil
 local context_max = nil
@@ -67,6 +68,8 @@ M.get_run_status_text = function() return run_status_text end
 M.set_run_status_text = function(t) run_status_text = t end
 M.get_run_tokens = function() return run_tokens_in, run_tokens_out end
 M.set_run_tokens = function(i, o) run_tokens_in = i; run_tokens_out = o end
+M.get_turn_tokens = function() return turn_tokens end
+M.set_turn_tokens = function(t) turn_tokens = t end
 M.get_run_cost = function() return run_cost end
 M.set_run_cost = function(c) run_cost = c end
 
@@ -77,6 +80,7 @@ M.reset_run_stats = function()
   run_status_text = nil
   run_tokens_in = 0
   run_tokens_out = 0
+  turn_tokens = 0
   run_cost = nil
   context_effective = nil
   context_max = nil

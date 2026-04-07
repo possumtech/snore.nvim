@@ -23,6 +23,7 @@ M.get_run_status = state.get_run_status
 M.get_run_turn = state.get_run_turn
 M.get_run_status_text = state.get_run_status_text
 M.get_run_tokens = state.get_run_tokens
+M.get_turn_tokens = state.get_turn_tokens
 M.get_run_cost = state.get_run_cost
 M.get_run_model = state.get_run_model
 M.set_run_model = state.set_run_model

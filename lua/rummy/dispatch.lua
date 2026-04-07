@@ -145,6 +145,9 @@ M.handle_run_state = function(params)
   if tel.prompt_tokens then
     state.set_run_tokens(tel.prompt_tokens, tel.completion_tokens or 0)
   end
+  if tel.context_tokens then
+    state.set_turn_tokens(tel.context_tokens)
+  end
   if tel.cost then state.set_run_cost(tel.cost) end
   if tel.modelAlias and tel.modelAlias ~= "" then
     state.set_model_display(tel.modelAlias)
