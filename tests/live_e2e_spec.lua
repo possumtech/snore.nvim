@@ -81,7 +81,7 @@ describe("live e2e", function()
     assert.is_true(tokens_out > 0, "Should have completion tokens")
   end)
 
-  it("ask: noContext mode works", function()
+  it("ask: noRepo mode works", function()
     vim.cmd("RummyAskDumb What color is the sky? One word.")
     local ok = wait_for_run_end(30000)
 

@@ -56,13 +56,13 @@ All config values are optional. Omitted keys use defaults. The background proces
 |---|---|---|---|---|
 | **Interaction** |
 | `RummyToggle` | 0 | — | — | Open/close history modal |
-| `RummyAsk` | `*` | yes | yes (noContext) | Ask mode — inquiry |
-| `RummyAct` | `*` | yes | yes (noContext) | Act mode — surgical edits |
+| `RummyAsk` | `*` | yes | yes (noRepo) | Ask mode — inquiry |
+| `RummyAct` | `*` | yes | yes (noRepo) | Act mode — surgical edits |
 | `RummyRun` | `*` | yes | — | Run mode — execute command, capture output, send to server |
 | `RummyAskNew` | `*` | yes | — | Ask with `reset=true` (new session) |
 | `RummyActNew` | `*` | yes | — | Act with `reset=true` |
-| `RummyAskDumb` | `*` | yes | — | Ask with `noContext=true` |
-| `RummyActDumb` | `*` | yes | — | Act with `noContext=true` |
+| `RummyAskDumb` | `*` | yes | — | Ask with `noRepo=true` |
+| `RummyActDumb` | `*` | yes | — | Act with `noRepo=true` |
 | `RummyFork` | `*` | yes | — | Act with `fork=true` |
 | `RummyAskFork` | `*` | yes | — | Ask with `fork=true` |
 | `RummyActFork` | `*` | yes | — | Act with `fork=true` |
@@ -167,7 +167,7 @@ The `:AI` command is a multiplexer registered in `commands.lua`.
 | `:AI [prompt]` | Ask mode (default) | — |
 | `:AI? [p]` | Ask | 1 = standard |
 | `:AI?? [p]` | Ask + reset | 2 = new session |
-| `:AI??? [p]` | Ask + noContext | 3 = no context |
+| `:AI??? [p]` | Ask + noRepo | 3 = no context |
 | `:AI???? [p]` | Ask + fork | 4+ = fork run |
 | `:AI: [p]` | Act | Same modifier pattern |
 | `:AI:: [p]` through `:AI:::: [p]` | Act + modifiers | Same |

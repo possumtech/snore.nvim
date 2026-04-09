@@ -57,8 +57,7 @@ M.text = function()
   local persona = client.get_persona_name()
   local alias = client.get_model_display()
 
-  local wizard = require("rummy.wizard").is_enchanted()
-  if not wizard and not client.get_current_run() then
+  if not client.get_current_run() then
     return ""
   end
 
@@ -89,11 +88,6 @@ M.text = function()
     table.insert(parts, "⊞[" .. pct .. "% of " .. format_tokens(ctx_eff) .. "]")
   else
     table.insert(parts, "⊞[0%]")
-  end
-
-  -- Wizard
-  if wizard then
-    table.insert(parts, "🧙")
   end
 
   -- Yolo

@@ -1,7 +1,7 @@
 -- Proposed item resolution with serialized prompt queue.
 --
 -- Server sends proposed[] items in run/state. Each item needs user confirmation
--- (or auto-accept via yolo/wizard). Multiple items arriving at once must serialize
+-- (or auto-accept via yolo). Multiple items arriving at once must serialize
 -- their prompts — concurrent vim.ui.input/select is undefined behavior.
 
 local M = {}
@@ -24,11 +24,8 @@ local function enqueue(fn)
   vim.schedule(drain)
 end
 
--- Auto-accept check: yolo mode or wizard-enchanted file
-local function should_auto_accept(file)
-  if require("rummy.diff").is_yolo() then return true end
-  if file and file ~= "" then return require("rummy.wizard").should_auto_accept(file) end
-  return false
+local function should_auto_accept()
+  return require("rummy.diff").is_yolo()
 end
 
 local function get_display()
@@ -56,7 +53,7 @@ end
 local function handle_delete(run, path, meta)
   local target = meta.path or ""
 
-  if should_auto_accept(target) then
+  if should_auto_accept() then
     local abs = vim.fn.fnamemodify(target, ":p")
     if vim.fn.filereadable(abs) == 1 then
       vim.fn.delete(abs)
@@ -112,7 +109,7 @@ local function handle_move_copy(run, path, meta)
     vim.schedule(function() require("rummy.client").notify(label .. ": " .. from .. " → " .. to) end)
   end
 
-  if should_auto_accept(from) then
+  if should_auto_accept() then
     do_op()
     return
   end

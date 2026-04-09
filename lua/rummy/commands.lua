@@ -24,8 +24,8 @@ local function build_request_params(opts)
     prompt = wrap_with_selection(opts.args, opts),
   }
 
-  if opts.bang or opts.noContext then
-    params.noContext = true
+  if opts.bang or opts.noRepo then
+    params.noRepo = true
   end
 
   local run = client.get_current_run()
@@ -184,7 +184,7 @@ M.setup = function()
     M.ask(opts)
   end, { nargs = "*", range = true })
   vim.api.nvim_create_user_command("RummyAskDumb", function(opts)
-    opts.noContext = true
+    opts.noRepo = true
     M.ask(opts)
   end, { nargs = "*", range = true })
 
@@ -194,7 +194,7 @@ M.setup = function()
     M.act(opts)
   end, { nargs = "*", range = true })
   vim.api.nvim_create_user_command("RummyActDumb", function(opts)
-    opts.noContext = true
+    opts.noRepo = true
     M.act(opts)
   end, { nargs = "*", range = true })
 
@@ -488,15 +488,6 @@ M.setup = function()
     require("rummy.client").context_down()
   end, {})
 
-  -- Wizard (Magic Document)
-  vim.api.nvim_create_user_command("RummyWizard", function()
-    require("rummy.wizard").summon()
-  end, {})
-
-  vim.api.nvim_create_user_command("RummyDismiss", function()
-    require("rummy.wizard").dismiss()
-  end, {})
-
   -- Context management via Pattern-based Actions
   vim.api.nvim_create_user_command("RummyActive", function(opts)
     local client = require("rummy.client")
@@ -581,7 +572,7 @@ M.setup = function()
       if prefix_len == 2 then
         new_opts.reset = true
       elseif prefix_len == 3 then
-        new_opts.noContext = true
+        new_opts.noRepo = true
       elseif prefix_len >= 4 then
         new_opts.fork = true
       end
@@ -597,7 +588,7 @@ M.setup = function()
       if prefix_len == 2 then
         new_opts.reset = true
       elseif prefix_len == 3 then
-        new_opts.noContext = true
+        new_opts.noRepo = true
       elseif prefix_len >= 4 then
         new_opts.fork = true
       end

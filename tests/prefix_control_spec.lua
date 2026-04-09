@@ -34,20 +34,20 @@ vim.cmd("AI ? hello")
 assert(last_params, "last_params should not be nil")
 assert(last_params.prompt:match("hello"))
 assert(last_params.reset == nil)
-assert(last_params.noContext == nil)
+assert(last_params.noRepo == nil)
 
 print("Testing AI ?? (reset)")
 last_params = nil
 vim.cmd("AI ?? reset-me")
 assert(last_params.prompt:match("reset%-me"))
 assert(last_params.reset == true)
-assert(last_params.noContext == nil)
+assert(last_params.noRepo == nil)
 
-print("Testing AI ??? (dumb/noContext)")
+print("Testing AI ??? (dumb/noRepo)")
 last_params = nil
 vim.cmd("AI ??? dumb-me")
 assert(last_params.prompt:match("dumb%-me"))
-assert(last_params.noContext == true)
+assert(last_params.noRepo == true)
 
 print("Testing AI : (act normal)")
 last_params = nil
@@ -62,12 +62,12 @@ assert(last_params.reset == true)
 print("Testing AI ::: (act dumb)")
 last_params = nil
 vim.cmd("AI ::: act-dumb")
-assert(last_params.noContext == true)
+assert(last_params.noRepo == true)
 
-print("Testing direct RummyAsk! (noContext via bang)")
+print("Testing direct RummyAsk! (noRepo via bang)")
 last_params = nil
 vim.cmd("RummyAsk! bang-me")
-assert(last_params.noContext == true)
+assert(last_params.noRepo == true)
 
 print("Testing RummyAskNew")
 last_params = nil
@@ -77,7 +77,7 @@ assert(last_params.reset == true)
 print("Testing RummyAskDumb")
 last_params = nil
 vim.cmd("RummyAskDumb ask-dumb")
-assert(last_params.noContext == true)
+assert(last_params.noRepo == true)
 
 print("Testing AI !! (run reset)")
 last_params = nil
@@ -94,7 +94,7 @@ print("Testing AI !!! (run dumb)")
 last_params = nil
 vim.cmd("AI !!! echo dumb")
 if last_params then
-  assert(last_params.noContext == true)
+  assert(last_params.noRepo == true)
 end
 
 print("Testing AI ???? (fork)")

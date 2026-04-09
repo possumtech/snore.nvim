@@ -57,10 +57,6 @@ M.setup = function()
   map_if_empty("n", "<leader>at", ":RummyTest ", "Rummy: Set/Run Test")
   map_if_empty("n", "<leader>aT", ":RummyTestAuto<CR>", "Rummy: Auto-Send Test Results")
 
-  -- Wizard
-  map_if_empty("n", "<leader>aW", ":RummyWizard<CR>", "Rummy: Summon Wizard")
-  map_if_empty("n", "<leader>aw", ":RummyDismiss<CR>", "Rummy: Dismiss Wizard")
-
   -- Info
   map_if_empty("n", "<leader>aF", ":RummyFiles<CR>", "Rummy: List Files")
   map_if_empty("n", "<leader>aS", ":RummyStatus<CR>", "Rummy: File Status")

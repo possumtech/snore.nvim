@@ -201,13 +201,6 @@ M.push = function(params)
     return
   end
 
-  if require("rummy.wizard").should_auto_accept(finding.file) then
-    local ok = apply_to_file(finding)
-    resolve(finding, ok and "accept" or "reject")
-    if ok then require("rummy.wizard").on_edit_accepted(finding.file) end
-    return
-  end
-
   if current_idx == 0 then
     current_idx = 1
     vim.schedule(function() show_current() end)
