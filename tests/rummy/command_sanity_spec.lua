@@ -15,8 +15,15 @@ local function install_mocks()
   notifications = {}
 
   save("send", client.send)
-  client.send = function(method, params)
+  client.send = function(method, params, is_notification, callback)
     table.insert(sent, { method = method, params = params })
+    if callback then
+      local mock_result = {}
+      if method == "startRun" then
+        mock_result = { run = (params.model or "test") .. "_mock_run" }
+      end
+      callback(mock_result)
+    end
   end
 
   save("init_project", client.init_project)
@@ -108,25 +115,28 @@ describe("command sanity", function()
 
   -- Pattern-based context commands
   describe("pattern-based", function()
-    it("RummyActive sends read with persist", function()
+    it("RummyActive sends get with run and persist", function()
       vim.cmd("RummyActive src/*.lua")
       assert.are.equals("get", last_sent().method)
       assert.are.equals("src/*.lua", last_sent().params.path)
+      assert.are.equals("test_run", last_sent().params.run)
       assert.is_true(last_sent().params.persist)
     end)
 
-    it("RummyReadOnly sends read with persist and readonly", function()
+    it("RummyReadOnly sends get with run, persist, and readonly", function()
       vim.cmd("RummyReadOnly README.md")
       assert.are.equals("get", last_sent().method)
       assert.are.equals("README.md", last_sent().params.path)
+      assert.are.equals("test_run", last_sent().params.run)
       assert.is_true(last_sent().params.persist)
       assert.is_true(last_sent().params.readonly)
     end)
 
-    it("RummyIgnore sends store with persist and ignore", function()
+    it("RummyIgnore sends store with run, persist, and ignore", function()
       vim.cmd("RummyIgnore .env")
       assert.are.equals("store", last_sent().method)
       assert.are.equals(".env", last_sent().params.path)
+      assert.are.equals("test_run", last_sent().params.run)
       assert.is_true(last_sent().params.persist)
       assert.is_true(last_sent().params.ignore)
     end)

@@ -46,7 +46,7 @@ describe("live e2e", function()
     local ok = vim.wait(timeout_ms, function()
       local run = client.get_current_run()
       local status = client.get_run_status()
-      if run and status == "completed" then
+      if run and status == 200 then
         completed = true
         return true
       end

@@ -74,7 +74,7 @@ describe("scenarios", function()
   local function wait_for_completed(timeout_ms)
     timeout_ms = timeout_ms or 20000
     return vim.wait(timeout_ms, function()
-      return client.get_run_status() == "completed"
+      return client.get_run_status() == 200
     end, 200)
   end
 

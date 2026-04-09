@@ -96,17 +96,17 @@ M.pick_model_then = function(callback, force_new)
     if run and not force_new then
       -- Hot-swap model on existing run
       client.send("run/config", { run = run, model = alias })
+      callback(alias)
     else
-      -- Create a new run
+      -- Create a new run, then fire callback
       client.send("startRun", { model = alias }, false, function(result)
         if result.run then
           client.set_current_run(result.run)
           vim.cmd("redrawstatus")
         end
+        callback(alias)
       end)
     end
-
-    callback(alias)
   end)
 end
 
@@ -491,27 +491,33 @@ M.setup = function()
   -- Context management via Pattern-based Actions
   vim.api.nvim_create_user_command("RummyActive", function(opts)
     local client = require("rummy.client")
+    local run = client.get_current_run()
+    if not run then client.notify("No active run", vim.log.levels.WARN); return end
     local hud = require("rummy.hud")
     local pattern = opts.args ~= "" and opts.args or client.get_relative_path(vim.api.nvim_buf_get_name(0))
-    client.send("get", { path = pattern, persist = true })
+    client.send("get", { path = pattern, run = run, persist = true })
     hud.mark_buffer("active")
     client.notify(pattern .. " → active")
   end, { nargs = "?", complete = "file" })
 
   vim.api.nvim_create_user_command("RummyReadOnly", function(opts)
     local client = require("rummy.client")
+    local run = client.get_current_run()
+    if not run then client.notify("No active run", vim.log.levels.WARN); return end
     local hud = require("rummy.hud")
     local pattern = opts.args ~= "" and opts.args or client.get_relative_path(vim.api.nvim_buf_get_name(0))
-    client.send("get", { path = pattern, persist = true, readonly = true })
+    client.send("get", { path = pattern, run = run, persist = true, readonly = true })
     hud.mark_buffer("read_only")
     client.notify(pattern .. " → read-only")
   end, { nargs = "?", complete = "file" })
 
   vim.api.nvim_create_user_command("RummyIgnore", function(opts)
     local client = require("rummy.client")
+    local run = client.get_current_run()
+    if not run then client.notify("No active run", vim.log.levels.WARN); return end
     local hud = require("rummy.hud")
     local pattern = opts.args ~= "" and opts.args or client.get_relative_path(vim.api.nvim_buf_get_name(0))
-    client.send("store", { path = pattern, persist = true, ignore = true })
+    client.send("store", { path = pattern, run = run, persist = true, ignore = true })
     hud.mark_buffer("ignored")
     client.notify(pattern .. " → ignored")
   end, { nargs = "?", complete = "file" })

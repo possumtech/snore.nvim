@@ -96,7 +96,12 @@ M.render_run_detail = function(detail)
 
   -- ── run header (level 1)
   local hdr_start = section_start()
-  emit("── " .. tostring(detail.run) .. " → Turn " .. tostring(detail.turn or "?") .. ": " .. tostring(detail.status or "?") .. " ──")
+  local status_labels = {
+    [100] = "queued", [102] = "running", [200] = "completed",
+    [202] = "proposed", [499] = "aborted", [500] = "failed",
+  }
+  local status_text = status_labels[detail.status] or tostring(detail.status or "?")
+  emit("── " .. tostring(detail.run) .. " → Turn " .. tostring(detail.turn or "?") .. ": " .. status_text .. " ──")
   emit("")
   section_end(hdr_start, "RummyRunHeader")
 
