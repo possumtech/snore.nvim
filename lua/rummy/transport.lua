@@ -70,7 +70,10 @@ local function start_background_job()
           if not ok then M.log("HANDLER ERROR (response): " .. tostring(err)) end
 
           if req_meta.callback then
-            vim.schedule(function() req_meta.callback(result) end)
+            vim.schedule(function()
+              local cb_ok, cb_err = pcall(req_meta.callback, result)
+              if not cb_ok then M.log("CALLBACK ERROR: " .. tostring(cb_err)) end
+            end)
           end
         end
       end
@@ -102,6 +105,7 @@ local function start_background_job()
           state.set_run_status(nil)
           state.set_run_status_text(nil)
         end
+        require("rummy.statusline").mark_dirty()
         vim.cmd("redrawstatus")
       end)
     end,

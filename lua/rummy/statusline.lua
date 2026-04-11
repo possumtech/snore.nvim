@@ -28,6 +28,11 @@ local function format_tokens(n)
   return tostring(n)
 end
 
+local cached_text = ""
+local dirty = true
+
+M.mark_dirty = function() dirty = true end
+
 M.setup_highlights = function()
   local hl = function(name, opts)
     opts.default = true
@@ -50,6 +55,9 @@ end
 -- Returns a plain string for statusline rendering (no %# highlights).
 -- Statusline plugins (lualine, etc.) call this and apply their own highlighting.
 M.text = function()
+  if not dirty then return cached_text end
+  dirty = false
+
   local client = require("rummy.client")
   local parts = {}
 
@@ -95,7 +103,8 @@ M.text = function()
     table.insert(parts, "󰈻")
   end
 
-  return table.concat(parts, "  ")
+  cached_text = table.concat(parts, "  ")
+  return cached_text
 end
 
 -- For native statusline: returns text wrapped in file-visibility highlight

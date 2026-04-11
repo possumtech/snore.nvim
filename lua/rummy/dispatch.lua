@@ -10,6 +10,7 @@ local function log(msg)
 end
 
 local function redraw_statusline()
+  require("rummy.statusline").mark_dirty()
   vim.cmd("redrawstatus")
 end
 

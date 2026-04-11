@@ -24,6 +24,10 @@ M.check = function()
   local port = cfg.get("port") or 3044
   vim.health.info("Server target: " .. host .. ":" .. tostring(port))
 
+  -- Log paths
+  vim.health.info("Client log: " .. cfg.get("log_path"))
+  vim.health.info("Background log: " .. cfg.get("background_log_path"))
+
   -- Server connectivity
   local handle = vim.loop.new_tcp()
   local connected = false
@@ -31,40 +35,24 @@ M.check = function()
     if not err then connected = true end
     handle:close()
   end)
-  -- Give the async connect a moment
   vim.wait(1000, function() return not handle:is_active() end, 50)
   if connected then
     vim.health.ok("Server reachable at " .. host .. ":" .. tostring(port))
   else
     vim.health.warn("Server not reachable at " .. host .. ":" .. tostring(port), {
-      "Start the Rummy server: https://github.com/possumtech/rummy",
+      "Start the Rummy server: rummy",
     })
   end
 
-  -- Background process
+  -- Client state
   local client = require("rummy.client")
-  if client.has_interacted() then
-    vim.health.ok("Client has been initialized")
+  local run = client.get_current_run()
+  if run then
+    vim.health.ok("Active run: " .. run)
+  elseif client.has_interacted() then
+    vim.health.ok("Client initialized, no active run")
   else
-    vim.health.info("Client not yet initialized (no interactions)")
-  end
-
-  -- Persona directory
-  local persona_dir = vim.fn.expand(cfg.get("persona_dir") or "~/.rummy/personas")
-  if vim.fn.isdirectory(persona_dir) == 1 then
-    local files = vim.fn.glob(persona_dir .. "/*.md", false, true)
-    vim.health.ok("Persona directory: " .. persona_dir .. " (" .. #files .. " personas)")
-  else
-    vim.health.info("Persona directory not found: " .. persona_dir)
-  end
-
-  -- Skill directory
-  local skill_dir = vim.fn.expand(cfg.get("skill_dir") or "~/.rummy/skills")
-  if vim.fn.isdirectory(skill_dir) == 1 then
-    local files = vim.fn.glob(skill_dir .. "/*.md", false, true)
-    vim.health.ok("Skill directory: " .. skill_dir .. " (" .. #files .. " skills)")
-  else
-    vim.health.info("Skill directory not found: " .. skill_dir)
+    vim.health.info("Client not yet initialized")
   end
 end
 

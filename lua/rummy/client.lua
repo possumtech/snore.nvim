@@ -46,6 +46,7 @@ M.flush_queue = transport.flush_queue
 M.notify = function(msg, level)
   state.mark_interacted()
   vim.notify(state.get_model_display() .. ": " .. msg, level or vim.log.levels.INFO)
+  require("rummy.statusline").mark_dirty()
   vim.cmd("redrawstatus")
 end
 

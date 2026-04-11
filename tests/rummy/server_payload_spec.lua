@@ -49,6 +49,7 @@ describe("server payload handling", function()
 
   it("statusline shows run name", function()
     client.set_current_run("ccp_1")
+    require("rummy.statusline").mark_dirty()
     local sl = require("rummy.statusline").text()
     assert.is_not_nil(sl:match("ccp_1"))
   end)

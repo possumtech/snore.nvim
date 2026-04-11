@@ -1,14 +1,13 @@
 local M = {}
 
+local log_dir = vim.fn.stdpath("log")
+vim.fn.mkdir(log_dir, "p")
+
 local defaults = {
   host = "127.0.0.1",
   port = 3044,
-  log_path = "/tmp/rummy_client.log",
-  background_log_path = "/tmp/rummy_background.log",
-  persona_dir = vim.fn.expand("~/.rummy/personas"),
-  skill_dir = vim.fn.expand("~/.rummy/skills"),
-  persona = nil,
-  skills = {},
+  log_path = log_dir .. "/rummy_client.log",
+  background_log_path = log_dir .. "/rummy_background.log",
 }
 
 local config = vim.deepcopy(defaults)
