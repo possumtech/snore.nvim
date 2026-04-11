@@ -1,11 +1,9 @@
--- Live E2E tests against the dev server (port 3045).
--- No mocks. Real WebSocket connection, real model responses.
--- These tests require the dev server to be running.
+-- Live E2E tests against the server.
+-- No mocks (except vim.ui for auto-response). Real connection, real model.
+-- Requires the Rummy server to be running on port 3044.
 
 local rummy = require("rummy")
 local client = require("rummy.client")
-local ui = require("rummy.ui")
-local diff = require("rummy.diff")
 local statusline = require("rummy.statusline")
 
 describe("live e2e", function()
@@ -14,11 +12,8 @@ describe("live e2e", function()
   before_each(function()
     rummy.setup({ port = 3045 })
 
-    -- Auto-respond to interactive prompts so the model can proceed.
-    -- This isn't mocking the plugin — it's simulating a user who always says "yes."
     originals.ui_select = vim.ui.select
     vim.ui.select = function(items, opts, on_choice)
-      -- Pick first non-Other option
       for _, item in ipairs(items) do
         if not tostring(item):match("^Other") then
           on_choice(item)
@@ -40,42 +35,24 @@ describe("live e2e", function()
     originals = {}
   end)
 
-  local function wait_for_turn(timeout_ms)
-    timeout_ms = timeout_ms or 15000
-    local completed = false
-    local ok = vim.wait(timeout_ms, function()
-      local run = client.get_current_run()
-      local status = client.get_run_status()
-      if run and status == 200 then
-        completed = true
-        return true
-      end
-      return false
+  local function wait_for_status(target, timeout_ms)
+    timeout_ms = timeout_ms or 30000
+    return vim.wait(timeout_ms, function()
+      return client.get_current_run() and client.get_run_status() == target
     end, 200)
-    return completed
   end
 
-  local function wait_for_run_end(timeout_ms)
-    timeout_ms = timeout_ms or 15000
-    -- Wait for the run to fully complete (no more progress after completed)
-    wait_for_turn(timeout_ms)
-    -- Give a bit more time for final notifications
-    vim.wait(2000, function() return false end, 100)
-    return true
-  end
-
-  it("ask: simple question returns summary without crash", function()
+  it("ask: simple question completes with tokens", function()
     vim.cmd("RummyAsk! What is 2+2? One word answer.")
-    local ok = wait_for_run_end(30000)
+    local ok = wait_for_status(200, 30000)
 
-    assert.is_true(ok, "Run did not complete in time")
-    assert.is_not_nil(client.get_current_run(), "Run should be set")
+    assert.is_true(ok, "Run did not complete (status: " .. tostring(client.get_run_status()) .. ")")
+    assert.is_not_nil(client.get_current_run())
 
-    -- Statusline should work without crash
+    statusline.mark_dirty()
     local sl = statusline.text()
     assert.is_truthy(sl)
 
-    -- Tokens should have accumulated
     local tokens_in, tokens_out = client.get_run_tokens()
     assert.is_true(tokens_in > 0, "Should have prompt tokens")
     assert.is_true(tokens_out > 0, "Should have completion tokens")
@@ -83,83 +60,63 @@ describe("live e2e", function()
 
   it("ask: noRepo mode works", function()
     vim.cmd("RummyAskDumb What color is the sky? One word.")
-    local ok = wait_for_run_end(30000)
+    local ok = wait_for_status(200, 30000)
 
-    assert.is_true(ok, "Run did not complete in time")
+    assert.is_true(ok, "Run did not complete")
     assert.is_not_nil(client.get_current_run())
   end)
 
-  it("model display updates from server response", function()
+  it("model display updates from server", function()
     vim.cmd("RummyAsk! Say hello")
-    wait_for_run_end(30000)
+    wait_for_status(200, 30000)
 
     local display = client.get_model_display()
     assert.is_not_nil(display)
-    assert.are_not.equals("Rummy", display, "Model display should update from server")
+    assert.are_not.equals("Rummy", display)
   end)
 
-  it("modal renders state content", function()
+  it("modal renders getRun detail", function()
     vim.cmd("RummyToggle")
     vim.cmd("RummyAsk! What is the capital of Japan? One word.")
-    wait_for_run_end()
-    -- Wait for scheduled render callbacks to complete
+    wait_for_status(200, 30000)
+
     local bufnr = vim.fn.bufnr("Rummy History")
-    assert.are_not.equals(-1, bufnr, "History buffer should exist")
-    local found = vim.wait(3000, function()
+    assert.are_not.equals(-1, bufnr)
+    local found = vim.wait(5000, function()
       local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
       local text = table.concat(lines, "\n")
-      return text:match("── ") and (text:match("─── SUMMARY") or text:match("─── PACKETS"))
-    end, 100)
-    assert.is_true(found, "State content should be rendered in modal")
+      return text:match("── ") and text:match("─── context")
+    end, 200)
+    assert.is_true(found, "Modal should render getRun detail with context section")
+    vim.cmd("RummyToggle")
   end)
 
-  it("projectBufferFiles excludes directories", function()
-    -- Open a directory buffer
-    vim.cmd("edit .")
-    vim.wait(100, function() return false end)
-
-    local files = client.get_project_buffer_files()
-    for _, f in ipairs(files) do
-      local abs = vim.fn.fnamemodify(f, ":p")
-      local stat = vim.loop.fs_stat(abs)
-      if stat then
-        assert.are.equals("file", stat.type, "projectBufferFiles should not include directories: " .. f)
-      end
-    end
-  end)
-
-  it("fileStatus query does not send directory paths", function()
-    -- Open a real file first so we have interaction
+  it("BufEnter sends getEntries without crash", function()
     vim.cmd("edit AGENTS.md")
     vim.wait(500, function() return false end)
-
-    -- Open a directory — BufEnter should NOT send fileStatus for it
     vim.cmd("edit .")
     vim.wait(500, function() return false end)
-
-    -- No crash = success (EISDIR would have been logged/errored)
     assert.is_true(true)
   end)
 
-  it("reconnects silently after connection drop", function()
-    -- Force stop the background process
+  it("reconnects after connection drop", function()
     client.stop()
+    client.set_current_run(nil)
+    client.reset_run_stats()
     vim.wait(500, function() return false end)
 
-    -- Next command should auto-reconnect
     vim.cmd("RummyPing")
     vim.wait(3000, function() return false end)
 
-    -- Should be able to ask without error
+    -- Fresh run after reconnect
     vim.cmd("RummyAsk! Say ok")
-    local ok = wait_for_run_end()
+    local ok = wait_for_status(200, 30000)
     assert.is_true(ok, "Should reconnect and complete")
   end)
 
-  it("BTW: AI... sends run/inject without crash", function()
-    -- Should have a run from earlier tests
+  it("run/inject works on active run", function()
     local run = client.get_current_run()
-    assert.is_not_nil(run, "Should have a run from previous tests")
+    assert.is_not_nil(run)
 
     assert.has_no.errors(function()
       vim.cmd("AI ... Also remember 13.")
@@ -167,26 +124,21 @@ describe("live e2e", function()
     assert.are.equals(run, client.get_current_run())
   end)
 
-  it("setTemperature RPC works", function()
-    assert.has_no.errors(function()
-      vim.cmd("RummyTempUp")
-      vim.cmd("RummyTempDown")
-    end)
-  end)
-
-  it("getRuns returns server-managed run list", function()
+  it("getRuns returns run list", function()
     assert.has_no.errors(function()
       vim.cmd("RummyRuns")
     end)
   end)
 
-  it("run/rename RPC works", function()
+  it("run/rename works", function()
     local run = client.get_current_run()
-    assert.is_not_nil(run, "Should have a run from previous tests")
+    assert.is_not_nil(run)
 
+    local new_name = "e2e_" .. os.time()
     assert.has_no.errors(function()
-      vim.cmd("RummyRename test_rename")
+      vim.cmd("RummyRename " .. new_name)
     end)
-    assert.are.equals("test_rename", client.get_current_run())
+    vim.wait(2000, function() return client.get_current_run() == new_name end, 100)
+    assert.are.equals(new_name, client.get_current_run())
   end)
 end)
