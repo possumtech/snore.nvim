@@ -116,11 +116,7 @@ M.handle_response = function(req_meta, result)
         redraw_statusline()
         require("rummy.ui").on_run_state(state.get_current_run(), result)
       end)
-      if result.status == 202 then
-        vim.schedule(function()
-          vim.notify(string.format("%s: findings to resolve", state.get_model_display()), vim.log.levels.INFO)
-        end)
-      elseif result.status >= 400 then
+      if result.status >= 400 then
         local turn_id = result.turn or result.sequence
         local msg = string.format("%s: %d (Turn %s)", state.get_model_display(), result.status, tostring(turn_id))
         vim.schedule(function() vim.notify(msg, vim.log.levels.ERROR) end)
@@ -183,11 +179,6 @@ M.handle_run_state = function(params)
     end
   end
 
-  -- Process proposed items (attributes replaces meta in v2)
-  local proposed = params.proposed or {}
-  for _, item in ipairs(proposed) do
-    require("rummy.resolve").process(params.run, item)
-  end
 end
 
 M.handle_run_progress = function(params)
@@ -249,6 +240,23 @@ M.handle_error = function(payload)
   end)
 end
 
+M.handle_run_proposal = function(params)
+  local run = params.run
+  if run then state.set_current_run(run) end
+
+  local proposed = params.proposed or {}
+  for _, item in ipairs(proposed) do
+    require("rummy.resolve").process(run or state.get_current_run(), item)
+  end
+
+  if #proposed > 0 then
+    vim.schedule(function()
+      vim.notify(string.format("%s: %d proposal(s) to resolve", state.get_model_display(), #proposed), vim.log.levels.INFO)
+      redraw_statusline()
+    end)
+  end
+end
+
 M.handle_notification = function(payload)
   local method = payload.method
   if not method then return end
@@ -257,6 +265,7 @@ M.handle_notification = function(payload)
 
   if method == "run/state" then M.handle_run_state(params)
   elseif method == "run/progress" then M.handle_run_progress(params)
+  elseif method == "run/proposal" then M.handle_run_proposal(params)
   elseif method == "ui/render" then require("rummy.ui").render(params.text, params.append)
   elseif method == "ui/notify" then vim.notify(state.get_model_display() .. ": " .. tostring(params.text), params.level)
   end

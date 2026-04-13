@@ -194,7 +194,7 @@ describe("notification dispatch chain", function()
       end)
     end)
 
-    it("proposed with prompt_user triggers vim.ui.select", function()
+    it("run/proposal with ask_user triggers vim.ui.select", function()
       local select_called = false
       vim.ui.select = function(items, opts, on_choice)
         select_called = true
@@ -202,11 +202,12 @@ describe("notification dispatch chain", function()
       end
 
       dispatch({
-        method = "run/state",
-        params = make_state({
+        method = "run/proposal",
+        params = {
+          run = "test_run",
           proposed = {
             {
-              key = "/:ask_user:1",
+              path = "ask_user://1",
               type = "ask_user",
               attributes = {
                 question = "Pick a style",
@@ -217,53 +218,55 @@ describe("notification dispatch chain", function()
               },
             },
           },
-        }),
+        },
       })
 
       assert.is_true(select_called)
     end)
 
-    it("proposed with edit queues diff finding", function()
+    it("run/proposal with set queues diff finding", function()
       dispatch({
-        method = "run/state",
-        params = make_state({
+        method = "run/proposal",
+        params = {
+          run = "test_run",
           proposed = {
             {
-              key = "/:edit:1",
-              type = "edit",
+              path = "set://test.lua",
+              type = "set",
               attributes = {
                 file = "test.lua",
                 patch = "--- a/test.lua\n+++ b/test.lua\n@@ -1,1 +1,1 @@\n-old\n+new\n",
               },
             },
           },
-        }),
+        },
       })
 
       assert.is_true(diff.pending_count() > 0)
     end)
 
-    it("proposed with null patch auto-rejects via diff.push", function()
+    it("run/proposal with null patch auto-rejects via diff.push", function()
       dispatch({
-        method = "run/state",
-        params = make_state({
+        method = "run/proposal",
+        params = {
+          run = "test_run",
           proposed = {
             {
-              key = "/:edit:1",
-              type = "edit",
+              path = "set://test.lua",
+              type = "set",
               attributes = { file = "test.lua", patch = vim.NIL },
             },
           },
-        }),
+        },
       })
 
       local msg = last_sent()
       assert.are.equals("run/resolve", msg.method)
       assert.are.equals("reject", msg.params.resolution.action)
-      assert.are.equals("/:edit:1", msg.params.resolution.key)
+      assert.are.equals("set://test.lua", msg.params.resolution.path)
     end)
 
-    it("proposed with env triggers command execution", function()
+    it("run/proposal with env triggers command execution", function()
       vim.ui.input = function(opts, on_confirm)
         on_confirm("")
       end
@@ -271,16 +274,17 @@ describe("notification dispatch chain", function()
       diff.set_yolo(false)
 
       dispatch({
-        method = "run/state",
-        params = make_state({
+        method = "run/proposal",
+        params = {
+          run = "test_run",
           proposed = {
             {
-              key = "/:env:1",
+              path = "env://1",
               type = "env",
               attributes = { command = "echo hello" },
             },
           },
-        }),
+        },
       })
 
       local msg = last_sent()
