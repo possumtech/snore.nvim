@@ -351,14 +351,5 @@ M.render = function(text, append)
   vim.api.nvim_set_option_value("modifiable", false, { buf = buf })
 end
 
-M.ask = function(prompt)
-  client.send_async("ask", { prompt = prompt })
-  if not (win_id and vim.api.nvim_win_is_valid(win_id)) then M.toggle() end
-end
-M.act = function(prompt)
-  client.send_async("act", { prompt = prompt })
-  if not (win_id and vim.api.nvim_win_is_valid(win_id)) then M.toggle() end
-end
-M.run = function(cmd) client.send_async("run", { cmd = cmd }) end
 
 return M

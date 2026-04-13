@@ -128,6 +128,5 @@ vim.api.nvim_create_autocmd("BufEnter", {
 M._test_handle_notification = function(payload)
   require("rummy.dispatch").handle_notification(transport.normalize(payload))
 end
-M._test_normalize = transport.normalize
 
 return M

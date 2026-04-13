@@ -86,10 +86,10 @@ M.handle_response = function(req_meta, result)
   elseif method == "GETENTRIES" then
     vim.schedule(function()
       if type(result) ~= "table" then return end
-      local fidelity_map = { full = "active", summary = "active", index = "active", stored = "ignored" }
+      local state_map = { full = "active", summary = "active", index = "active", stored = "ignored" }
       local hud = require("rummy.hud")
       for _, entry in ipairs(result) do
-        local vis = fidelity_map[entry.fidelity]
+        local vis = state_map[entry.state]
         if vis then
           local path = entry.path
           for _, buf in ipairs(vim.api.nvim_list_bufs()) do
@@ -246,6 +246,11 @@ M.handle_run_proposal = function(params)
 
   local proposed = params.proposed or {}
   for _, item in ipairs(proposed) do
+    -- Server may send attributes as JSON string — parse it
+    if type(item.attributes) == "string" then
+      local ok, parsed = pcall(vim.json.decode, item.attributes)
+      if ok then item.attributes = parsed end
+    end
     require("rummy.resolve").process(run or state.get_current_run(), item)
   end
 

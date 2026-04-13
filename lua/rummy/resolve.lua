@@ -221,8 +221,8 @@ end
 -- ── Public API ──────────────────────────────────────────────────────
 
 M.process = function(run, item)
-  local tool = item.type or ""
-  local path = item.path
+  local path = item.path or ""
+  local tool = item.type or path:match("^(.-)://") or ""
   local meta = item.attributes or {}
   meta._tool = tool
 
