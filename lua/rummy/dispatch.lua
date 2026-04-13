@@ -137,26 +137,26 @@ M.handle_run_state = function(params)
     state.set_current_run(params.run)
   end
 
-  if params.turn then state.set_run_turn(params.turn) end
-  if params.status then state.set_run_status(params.status) end
+  if params.turn ~= nil then state.set_run_turn(params.turn) end
+  if params.status ~= nil then state.set_run_status(params.status) end
 
   if params.summary and params.summary ~= "" then
     state.set_run_status_text(params.summary)
   end
 
   local tel = params.telemetry or {}
-  if tel.prompt_tokens then
+  if tel.prompt_tokens ~= nil then
     state.set_run_tokens(tel.prompt_tokens, tel.completion_tokens or 0)
   end
-  if tel.context_tokens then
+  if tel.context_tokens ~= nil then
     state.set_turn_tokens(tel.context_tokens)
   end
-  if tel.cost then state.set_run_cost(tel.cost) end
+  if tel.cost ~= nil then state.set_run_cost(tel.cost) end
   if tel.modelAlias and tel.modelAlias ~= "" then
     state.set_model_display(tel.modelAlias)
     state.set_run_model(tel.modelAlias)
   end
-  if tel.context_size then
+  if tel.context_size ~= nil then
     state.set_context_max(tel.context_size)
     if not state.get_context_effective() then state.set_context_effective(tel.context_size) end
   end
@@ -201,9 +201,9 @@ M.handle_run_progress = function(params)
     state.set_model_display(tostring(display))
   end
   local status = params.status or "thinking"
-  local seq = params.turn or params.sequence
+  local seq = params.turn ~= nil and params.turn or params.sequence
   state.set_run_status(status)
-  if seq then state.set_run_turn(seq) end
+  if seq ~= nil then state.set_run_turn(seq) end
 
   if status == "thinking" and seq == 0 then
     state.set_run_status_text(nil)

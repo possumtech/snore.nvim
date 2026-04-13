@@ -28,10 +28,7 @@ local function format_tokens(n)
   return tostring(n)
 end
 
-local cached_text = ""
-local dirty = true
-
-M.mark_dirty = function() dirty = true end
+M.mark_dirty = function() end
 
 M.setup_highlights = function()
   local hl = function(name, opts)
@@ -55,9 +52,6 @@ end
 -- Returns a plain string for statusline rendering (no %# highlights).
 -- Statusline plugins (lualine, etc.) call this and apply their own highlighting.
 M.text = function()
-  if not dirty then return cached_text end
-  dirty = false
-
   local client = require("rummy.client")
   local parts = {}
 
@@ -66,6 +60,7 @@ M.text = function()
   local alias = client.get_model_display()
 
   if not client.get_current_run() then
+    cached_text = ""
     return ""
   end
 
@@ -87,6 +82,7 @@ M.text = function()
   local cost = client.get_run_cost()
   table.insert(parts, "$" .. string.format("%.4f", cost or 0))
 
+
   -- Context usage (per-turn tokens vs context window)
   local ctx_max = client.get_context_max()
   local ctx_eff = client.get_context_effective() or ctx_max
@@ -103,8 +99,7 @@ M.text = function()
     table.insert(parts, "󰈻")
   end
 
-  cached_text = table.concat(parts, "  ")
-  return cached_text
+  return table.concat(parts, "  ")
 end
 
 -- For native statusline: returns text wrapped in file-visibility highlight
