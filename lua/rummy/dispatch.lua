@@ -108,21 +108,23 @@ M.handle_response = function(req_meta, result)
     -- fire-and-forget confirmations
   elseif result.status then
     log("STATUS: " .. tostring(result.status))
-    state.set_run_status(result.status)
-    if result.run then state.set_current_run(result.run) end
-    if result.turn then state.set_run_turn(result.turn) end
-    vim.schedule(function()
-      redraw_statusline()
-      require("rummy.ui").on_run_state(state.get_current_run(), result)
-    end)
-    if result.status == 202 then
+    if type(result.status) == "number" then
+      state.set_run_status(result.status)
+      if result.run then state.set_current_run(result.run) end
+      if result.turn then state.set_run_turn(result.turn) end
       vim.schedule(function()
-        vim.notify(string.format("%s: findings to resolve", state.get_model_display()), vim.log.levels.INFO)
+        redraw_statusline()
+        require("rummy.ui").on_run_state(state.get_current_run(), result)
       end)
-    elseif result.status and result.status >= 400 then
-      local turn_id = result.turn or result.sequence
-      local msg = string.format("%s: %d (Turn %s)", state.get_model_display(), result.status, tostring(turn_id))
-      vim.schedule(function() vim.notify(msg, vim.log.levels.ERROR) end)
+      if result.status == 202 then
+        vim.schedule(function()
+          vim.notify(string.format("%s: findings to resolve", state.get_model_display()), vim.log.levels.INFO)
+        end)
+      elseif result.status >= 400 then
+        local turn_id = result.turn or result.sequence
+        local msg = string.format("%s: %d (Turn %s)", state.get_model_display(), result.status, tostring(turn_id))
+        vim.schedule(function() vim.notify(msg, vim.log.levels.ERROR) end)
+      end
     end
   end
 end

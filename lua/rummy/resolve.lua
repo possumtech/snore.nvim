@@ -126,6 +126,10 @@ end
 
 local function handle_command(run, path, meta, tool)
   local command = meta.command or ""
+  if command == "" then
+    send_resolve(run, path, "reject", { output = "empty command" })
+    return
+  end
 
   local function execute_and_resolve(done)
     local output = vim.fn.system(command)

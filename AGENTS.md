@@ -10,6 +10,12 @@
 * Polite keybindings — never imposed, only on explicit `apply_default_keymaps()`
 * No fallbacks — one contract, everything breaks visibly on mismatch
 
+## Log Paths
+
+Logs go to `vim.fn.stdpath("log")`. For the main Neovim instance this is
+`~/.local/state/nvim/`. For the demo (`demo.sh`), XDG overrides put logs at
+`/tmp/rummy-nvim-demo/state/nvim/rummy_client.log`.
+
 ## Architecture
 
 ```
