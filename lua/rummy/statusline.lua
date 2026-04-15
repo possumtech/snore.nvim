@@ -76,7 +76,7 @@ M.text = function()
 
   -- Tokens
   local tokens_in, tokens_out = client.get_run_tokens()
-  table.insert(parts, "↓" .. format_tokens(tokens_in) .. " ↑" .. format_tokens(tokens_out))
+  table.insert(parts, "↑" .. format_tokens(tokens_in) .. " ↓" .. format_tokens(tokens_out))
 
   -- Cost
   local cost = client.get_run_cost()
