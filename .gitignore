@@ -1,3 +1,6 @@
+# Generated files
+doc/tags
+
 # Compiled Lua sources
 luac.out
 
