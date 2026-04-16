@@ -142,6 +142,10 @@ M.open = function(alias, model)
   vim.api.nvim_set_option_value("foldmethod", "syntax", { win = win })
   vim.api.nvim_set_option_value("foldenable", true, { win = win })
   vim.api.nvim_set_option_value("foldlevel", 99, { win = win })
+  vim.api.nvim_set_option_value("number", false, { win = win })
+  vim.api.nvim_set_option_value("relativenumber", false, { win = win })
+  vim.api.nvim_set_option_value("signcolumn", "no", { win = win })
+  vim.api.nvim_set_option_value("cursorline", false, { win = win })
   vim.api.nvim_set_option_value("winbar", " ⚡" .. alias .. " ", { win = win })
 
   -- Scroll waterfall to bottom
@@ -296,7 +300,12 @@ M.update_status = function(alias, status, turn)
     [100] = "◌", [102] = "◉", [200] = "✓", [202] = "⏳", [499] = "✗", [500] = "✗",
   })[status] or ""
   local turn_str = turn and ("[" .. tostring(turn) .. "]") or ""
-  local winbar = " ⚡" .. alias .. " " .. turn_str .. icon .. " "
+  local model = tab.model or state.get_run_model() or ""
+  local cost = state.get_run_cost()
+  local cost_str = cost and cost > 0 and ("$" .. string.format("%.4f", cost)) or ""
+  local winbar = " ⚡" .. alias .. " " .. model .. " " .. turn_str .. icon
+  if cost_str ~= "" then winbar = winbar .. " " .. cost_str end
+  winbar = winbar .. " "
 
   for _, win in ipairs(vim.api.nvim_tabpage_list_wins(tab.tabpage)) do
     if vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == tab.waterfall_buf then

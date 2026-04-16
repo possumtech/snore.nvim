@@ -32,6 +32,10 @@ M.create = function(run_alias, model)
 
   vim.api.nvim_set_option_value("wrap", true, { win = win })
   vim.api.nvim_set_option_value("winfixheight", true, { win = win })
+  vim.api.nvim_set_option_value("number", false, { win = win })
+  vim.api.nvim_set_option_value("relativenumber", false, { win = win })
+  vim.api.nvim_set_option_value("signcolumn", "no", { win = win })
+  vim.api.nvim_set_option_value("cursorline", true, { win = win })
   update_winbar(buf, win, run_alias)
 
   -- Update winbar on text change to reflect mode prefix
