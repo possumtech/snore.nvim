@@ -253,8 +253,7 @@ M.setup = function()
   end, { nargs = "*", range = true })
 
   vim.api.nvim_create_user_command("RummyRuns", function()
-    local client = require("rummy.client")
-    client.send("getRuns", {})
+    resolve_run_then(function() end)
   end, {})
 
   vim.api.nvim_create_user_command("RummyRename", function(opts)

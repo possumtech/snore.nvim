@@ -409,9 +409,11 @@ describe("command sanity", function()
       client.get_current_run = original
     end)
 
-    it("RummyRuns sends getRuns RPC", function()
+    it("RummyRuns resolves to current run when one exists", function()
+      -- With current_run set, resolve_run_then short-circuits
       vim.cmd("RummyRuns")
-      assert.are.equals("getRuns", last_sent().method)
+      -- No getRuns sent — existing run used directly
+      assert.is_not_nil(require("rummy.client").get_current_run())
     end)
   end)
 

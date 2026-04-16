@@ -31,34 +31,7 @@ M.handle_response = function(req_meta, result)
   elseif method == "DISCOVER" then
     log("DISCOVER: " .. vim.json.encode(result))
   elseif method == "GETRUNS" then
-    vim.schedule(function()
-      if type(result) ~= "table" then return end
-      if #result == 0 then
-        require("rummy.client").notify("No runs found", vim.log.levels.INFO)
-        return
-      end
-      local items = {}
-      local alias_map = {}
-      for _, r in ipairs(result) do
-        local alias = r.run or r
-        local turn = r.turn or "?"
-        local status = r.status or 0
-        local summary = r.summary or ""
-        local label = alias .. " → Turn " .. tostring(turn) .. ": " .. tostring(status)
-        if summary ~= "" then
-          label = label .. " — " .. summary:sub(1, 60)
-        end
-        table.insert(items, label)
-        alias_map[label] = alias
-      end
-      vim.ui.select(items, { prompt = "Select Run:" }, function(choice)
-        if not choice then return end
-        local alias = alias_map[choice]
-        state.set_current_run(alias)
-        redraw_statusline()
-        require("rummy.client").send("getRun", { run = alias })
-      end)
-    end)
+    -- Handled via per-request callback in resolve_run_then / RummyRuns
   elseif method == "GETRUN" then
     vim.schedule(function()
       if type(result) ~= "table" then return end
