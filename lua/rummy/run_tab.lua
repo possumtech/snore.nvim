@@ -28,17 +28,37 @@ local function escape_xml(s)
   return s:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;")
 end
 
+local function parse_attributes(raw)
+  if not raw or raw == "" then return nil end
+  if type(raw) == "table" then return raw end
+  local ok, parsed = pcall(vim.json.decode, raw)
+  if ok and type(parsed) == "table" then return parsed end
+  return nil
+end
+
+-- Attributes to show as XML attributes on the tag
+local display_attrs = { "file", "path", "command", "question", "summary", "fidelity" }
+
 local function format_entry(entry)
   local scheme = entry.tool or (entry.path and entry.path:match("^(.-)://")) or "?"
   if hidden[scheme] then return nil end
 
   local body = entry.body or ""
   local status = entry.status
+  local parsed = parse_attributes(entry.attributes)
 
-  -- Build attribute string (no turn — that's on the <turn> element)
+  -- Build XML attribute string from entry attributes
   local attrs = ""
   if status and status ~= 200 and status ~= "info" then
     attrs = attrs .. " status=\"" .. tostring(status) .. "\""
+  end
+  if parsed then
+    for _, key in ipairs(display_attrs) do
+      local val = parsed[key]
+      if val and val ~= "" then
+        attrs = attrs .. " " .. key .. "=\"" .. escape_xml(tostring(val)) .. "\""
+      end
+    end
   end
 
   if body == "" then
@@ -146,6 +166,7 @@ M.open = function(alias, model)
   vim.api.nvim_set_option_value("relativenumber", false, { win = win })
   vim.api.nvim_set_option_value("signcolumn", "no", { win = win })
   vim.api.nvim_set_option_value("cursorline", false, { win = win })
+  vim.api.nvim_set_option_value("statusline", " ", { win = win })
   vim.api.nvim_set_option_value("winbar", " ⚡" .. alias .. " ", { win = win })
 
   -- Scroll waterfall to bottom
