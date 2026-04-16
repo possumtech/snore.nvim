@@ -101,6 +101,10 @@ M.handle_response = function(req_meta, result)
           vim.notify(state.get_model_display() .. ": " .. msg, vim.log.levels.ERROR)
         end
         run_tab.update_status(run, result.status, result.turn)
+        -- Close the turn on terminal status
+        if result.status == 200 or result.status >= 400 then
+          run_tab.close_turn(run)
+        end
       end)
     end
   end

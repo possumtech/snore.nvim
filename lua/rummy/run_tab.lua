@@ -120,6 +120,7 @@ M.open = function(alias, model)
 
   local buf = vim.api.nvim_create_buf(false, true)
   vim.api.nvim_set_option_value("buftype", "nofile", { buf = buf })
+  vim.g.xml_syntax_folding = 1
   vim.api.nvim_set_option_value("filetype", "xml", { buf = buf })
   vim.api.nvim_buf_set_name(buf, "rummy://run/" .. alias)
 
@@ -227,7 +228,6 @@ M.append_history = function(alias, history, summary)
   end
 
   if #new_lines == 0 then
-    -- Still refresh the run tag for updated telemetry
     refresh_run_tag(tab, alias)
     return
   end
@@ -243,6 +243,21 @@ M.append_history = function(alias, history, summary)
   vim.api.nvim_set_option_value("modifiable", false, { buf = tab.waterfall_buf })
 
   if should_scroll then scroll_to_bottom(tab) end
+end
+
+-- Close the current turn in the waterfall (called on terminal status)
+M.close_turn = function(alias)
+  local tab = tabs[alias]
+  if not tab or not tab.current_turn then return end
+  if not vim.api.nvim_buf_is_valid(tab.waterfall_buf) then return end
+
+  vim.api.nvim_set_option_value("modifiable", true, { buf = tab.waterfall_buf })
+  local total = vim.api.nvim_buf_line_count(tab.waterfall_buf)
+  vim.api.nvim_buf_set_lines(tab.waterfall_buf, total - 1, total - 1, false, { "    </turn>" })
+  vim.api.nvim_set_option_value("modifiable", false, { buf = tab.waterfall_buf })
+  tab.current_turn = nil
+
+  refresh_run_tag(tab, alias)
 end
 
 M.update_status = function(alias, status, turn)
