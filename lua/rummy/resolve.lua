@@ -131,29 +131,33 @@ local function handle_command(run, path, meta, tool)
     return
   end
 
-  local function execute_and_resolve(done)
-    local output = vim.fn.system(command)
-    if require("rummy.diff").is_yolo() then
-      send_resolve(run, path, "accept", { output = output })
-      if done then done() end
-      return
-    end
-    local preview = output:sub(1, 200)
-    if #output > 200 then preview = preview .. "..." end
-    vim.ui.input({
-      prompt = get_display() .. " [" .. tool .. "] output: " .. preview:gsub("\n", " ") .. " [Enter=send / ESC=withhold]: ",
-    }, function(confirm)
-      if confirm == nil then
-        send_resolve(run, path, "reject")
-      else
-        send_resolve(run, path, "accept", { output = output })
-      end
-      if done then done() end
+  local function execute_async(done)
+    vim.system({ "sh", "-c", command }, { text = true }, function(result)
+      vim.schedule(function()
+        local output = (result.stdout or "") .. (result.stderr or "")
+        if require("rummy.diff").is_yolo() then
+          send_resolve(run, path, "accept", { output = output })
+          if done then done() end
+          return
+        end
+        local preview = output:sub(1, 200)
+        if #output > 200 then preview = preview .. "..." end
+        vim.ui.input({
+          prompt = get_display() .. " [" .. tool .. "] output: " .. preview:gsub("\n", " ") .. " [Enter=send / ESC=withhold]: ",
+        }, function(confirm)
+          if confirm == nil then
+            send_resolve(run, path, "reject")
+          else
+            send_resolve(run, path, "accept", { output = output })
+          end
+          if done then done() end
+        end)
+      end)
     end)
   end
 
   if require("rummy.diff").is_yolo() then
-    execute_and_resolve(nil)
+    execute_async(nil)
     return
   end
 
@@ -165,7 +169,7 @@ local function handle_command(run, path, meta, tool)
         send_resolve(run, path, "reject")
         done()
       else
-        execute_and_resolve(done)
+        execute_async(done)
       end
     end)
   end)
