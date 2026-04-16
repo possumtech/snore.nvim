@@ -29,7 +29,7 @@ local function escape_xml(s)
 end
 
 local function format_entry(entry)
-  local scheme = entry.scheme or entry.tool or (entry.path and entry.path:match("^(.-)://")) or "?"
+  local scheme = entry.tool or (entry.path and entry.path:match("^(.-)://")) or "?"
   if hidden[scheme] then return nil end
 
   local body = entry.body or ""
