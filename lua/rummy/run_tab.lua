@@ -4,15 +4,11 @@ local M = {}
 
 local tabs = {} -- alias → { tabpage, waterfall_buf, waterfall_win, rendered_paths, model }
 
--- Schemes whose body is shown expanded (multi-line) in the waterfall
-local expanded_schemes = {
-  prompt = true,
-  user = true,
-  update = true,
-  summarize = true,
-  assistant = true,
-  error = true,
-}
+-- Expanded: show full body
+local expanded = { prompt = true, summarize = true, update = true, error = true }
+
+-- Hidden: don't show at all
+local hidden = { user = true, assistant = true, instructions = true, progress = true }
 
 -- ── Entry formatting ────────────────────────────────────────────────
 
@@ -22,17 +18,20 @@ end
 
 local function format_entry(entry)
   local scheme = entry.scheme or entry.tool or (entry.path and entry.path:match("^(.-)://")) or "?"
+  if hidden[scheme] then return nil end
+
   local body = entry.body or ""
-  local turn = entry.turn or ""
+  local turn = entry.turn
   local status = entry.status
 
   -- Build attribute string
-  local attrs = " turn=\"" .. tostring(turn) .. "\""
+  local attrs = ""
+  if turn and turn ~= "" then attrs = attrs .. " turn=\"" .. tostring(turn) .. "\"" end
   if status and status ~= 200 and status ~= "info" then
     attrs = attrs .. " status=\"" .. tostring(status) .. "\""
   end
 
-  if expanded_schemes[scheme] and body ~= "" then
+  if expanded[scheme] and body ~= "" then
     local lines = { "<" .. scheme .. attrs .. ">" }
     for _, line in ipairs(vim.split(body, "\n")) do
       table.insert(lines, line)
@@ -41,7 +40,7 @@ local function format_entry(entry)
     return lines
   end
 
-  -- Self-closing with preview
+  -- One-liner
   if body ~= "" then
     local preview = escape_xml(body:gsub("\n", " "):sub(1, 80))
     return { "<" .. scheme .. attrs .. ">" .. preview .. "</" .. scheme .. ">" }
@@ -189,7 +188,8 @@ M.append_history = function(alias, history, summary)
   for _, entry in ipairs(history or {}) do
     if type(entry) == "table" and entry.path and not tab.rendered_paths[entry.path] then
       tab.rendered_paths[entry.path] = true
-      vim.list_extend(new_lines, format_entry(entry))
+      local lines = format_entry(entry)
+      if lines then vim.list_extend(new_lines, lines) end
     end
   end
 

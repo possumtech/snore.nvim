@@ -30,7 +30,7 @@ describe("rummy.nvim UI integrity", function()
     run_tab.open("test_run", "test_model")
 
     run_tab.append_history("test_run", {
-      { scheme = "user", path = "user://1", status = 200, body = "Hello world", turn = 1 },
+      { scheme = "prompt", path = "prompt://1", status = 200, body = "Hello world", turn = 1 },
       { scheme = "summarize", path = "summarize://1", status = 200, body = "Greeted", turn = 1 },
     })
 
@@ -38,9 +38,9 @@ describe("rummy.nvim UI integrity", function()
     local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
     local text = table.concat(lines, "\n")
 
-    assert.is_not_nil(text:match("Hello world"), "User body should be in waterfall")
+    assert.is_not_nil(text:match("Hello world"), "Prompt body should be in waterfall")
     assert.is_not_nil(text:match("Greeted"), "Summary body should be in waterfall")
-    assert.is_not_nil(text:match("<user"), "Should have XML user tag")
+    assert.is_not_nil(text:match("<prompt"), "Should have XML prompt tag")
     assert.is_not_nil(text:match("<summarize"), "Should have XML summarize tag")
 
     -- Clean up
@@ -51,7 +51,7 @@ describe("rummy.nvim UI integrity", function()
     run_tab.open("test_run", "test_model")
 
     local history = {
-      { scheme = "user", path = "user://1", status = 200, body = "First", turn = 1 },
+      { scheme = "prompt", path = "prompt://1", status = 200, body = "First", turn = 1 },
     }
 
     run_tab.append_history("test_run", history)

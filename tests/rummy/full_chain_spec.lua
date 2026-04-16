@@ -21,7 +21,7 @@ describe("rummy.nvim full chain integration", function()
         status = 200,
         summary = "Chain test passed",
         history = {
-          { tool = "user", path = "user://1", status = 200, body = "Test prompt", turn = 1 },
+          { tool = "prompt", path = "prompt://1", status = 200, body = "Test prompt", turn = 1 },
           { tool = "summarize", path = "summarize://1", status = 200, body = "Chain test passed", turn = 1 },
         },
         telemetry = { prompt_tokens = 100, completion_tokens = 50 },
