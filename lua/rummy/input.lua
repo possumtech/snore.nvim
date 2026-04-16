@@ -6,8 +6,21 @@ local client = require("rummy.client")
 
 local INPUT_HEIGHT = 3
 
--- Create an input buffer and split it at the bottom of the current window.
--- Returns the input buffer handle.
+local function detect_mode(buf)
+  if not vim.api.nvim_buf_is_valid(buf) then return "act" end
+  local first = vim.api.nvim_buf_get_lines(buf, 0, 1, false)[1] or ""
+  if first:match("^%? ") then return "ask" end
+  if first:match("^: ") then return "act" end
+  return "act"
+end
+
+local function update_winbar(buf, win, run_alias)
+  if not vim.api.nvim_win_is_valid(win) then return end
+  local mode = detect_mode(buf)
+  local mode_label = mode == "ask" and "?" or ":"
+  pcall(vim.api.nvim_set_option_value, "winbar", " " .. mode_label .. " " .. run_alias .. " ", { win = win })
+end
+
 M.create = function(run_alias, model)
   vim.cmd("botright " .. INPUT_HEIGHT .. "split")
   local win = vim.api.nvim_get_current_win()
@@ -18,12 +31,19 @@ M.create = function(run_alias, model)
   vim.api.nvim_win_set_buf(win, buf)
 
   vim.api.nvim_set_option_value("wrap", true, { win = win })
-  vim.api.nvim_set_option_value("winbar", " >> " .. run_alias .. " ", { win = win })
   vim.api.nvim_set_option_value("winfixheight", true, { win = win })
+  update_winbar(buf, win, run_alias)
+
+  -- Update winbar on text change to reflect mode prefix
+  vim.api.nvim_create_autocmd({ "TextChanged", "TextChangedI" }, {
+    buffer = buf,
+    callback = function() update_winbar(buf, win, run_alias) end,
+  })
 
   -- Submit on normal <CR>
   vim.keymap.set("n", "<CR>", function()
     M.submit(buf, run_alias, model)
+    update_winbar(buf, win, run_alias)
   end, { buffer = buf, silent = true })
 
   return buf

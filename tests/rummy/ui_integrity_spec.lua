@@ -17,11 +17,11 @@ describe("rummy.nvim UI integrity", function()
     assert.is_true(run_tab.has_tab("test_run"))
     assert.are.equals("test_run", run_tab.current_alias())
 
-    -- Verify buffer is read-only
-    local buf = vim.api.nvim_get_current_buf()
+    -- Verify waterfall buffer is read-only
+    local buf = run_tab.get_waterfall_buf("test_run")
+    assert.is_not_nil(buf)
     assert.is_false(vim.api.nvim_get_option_value("modifiable", { buf = buf }))
 
-    -- Clean up
     run_tab.close("test_run")
     assert.is_false(run_tab.has_tab("test_run"))
   end)
@@ -34,7 +34,7 @@ describe("rummy.nvim UI integrity", function()
       { scheme = "summarize", path = "summarize://1", status = 200, body = "Greeted", turn = 1 },
     })
 
-    local buf = vim.api.nvim_get_current_buf()
+    local buf = run_tab.get_waterfall_buf("test_run")
     local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
     local text = table.concat(lines, "\n")
 
@@ -43,7 +43,6 @@ describe("rummy.nvim UI integrity", function()
     assert.is_not_nil(text:match("<prompt"), "Should have XML prompt tag")
     assert.is_not_nil(text:match("<summarize"), "Should have XML summarize tag")
 
-    -- Clean up
     run_tab.close("test_run")
   end)
 
@@ -57,7 +56,7 @@ describe("rummy.nvim UI integrity", function()
     run_tab.append_history("test_run", history)
     run_tab.append_history("test_run", history)
 
-    local buf = vim.api.nvim_get_current_buf()
+    local buf = run_tab.get_waterfall_buf("test_run")
     local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
     local count = 0
     for _, l in ipairs(lines) do
@@ -72,9 +71,7 @@ describe("rummy.nvim UI integrity", function()
     run_tab.open("test_run", "test_model")
     local tabs_after_first = #vim.api.nvim_list_tabpages()
 
-    -- Switch away
     vim.cmd("tabnew")
-    -- Switch back
     run_tab.open("test_run", "test_model")
 
     assert.are.equals(tabs_after_first + 1, #vim.api.nvim_list_tabpages(), "Should have the extra temp tab, not another run tab")

@@ -29,7 +29,7 @@ describe("rummy.nvim full chain integration", function()
     })
 
     -- Verify waterfall has the entries
-    local buf = vim.api.nvim_get_current_buf()
+    local buf = require("rummy.run_tab").get_waterfall_buf("chain_test")
     local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
     local text = table.concat(lines, "\n")
     assert.is_not_nil(text:match("Test prompt"), "Waterfall should contain the user prompt")
