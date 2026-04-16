@@ -90,13 +90,18 @@ M.handle_response = function(req_meta, result)
       if result.turn then state.set_run_turn(result.turn) end
       vim.schedule(function()
         redraw_statusline()
-        require("rummy.ui").on_run_state(state.get_current_run(), result)
+        local run_tab = require("rummy.run_tab")
+        local run = state.get_current_run()
+        if result.status >= 400 and run then
+          local turn_id = result.turn or result.sequence
+          local msg = string.format("Error %d (Turn %s)", result.status, tostring(turn_id))
+          run_tab.append_history(run, {
+            { scheme = "error", path = "error://" .. tostring(result.status), status = result.status, body = msg, turn = turn_id },
+          })
+          vim.notify(state.get_model_display() .. ": " .. msg, vim.log.levels.ERROR)
+        end
+        run_tab.update_status(run, result.status, result.turn)
       end)
-      if result.status >= 400 then
-        local turn_id = result.turn or result.sequence
-        local msg = string.format("%s: %d (Turn %s)", state.get_model_display(), result.status, tostring(turn_id))
-        vim.schedule(function() vim.notify(msg, vim.log.levels.ERROR) end)
-      end
     end
   end
 end
