@@ -38,8 +38,10 @@ describe("rummy.nvim UI integrity", function()
     local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
     local text = table.concat(lines, "\n")
 
-    assert.is_not_nil(text:match("Hello world"), "User prompt should be in waterfall")
-    assert.is_not_nil(text:match("Greeted"), "Summary should be in waterfall")
+    assert.is_not_nil(text:match("Hello world"), "User body should be in waterfall")
+    assert.is_not_nil(text:match("Greeted"), "Summary body should be in waterfall")
+    assert.is_not_nil(text:match("<user"), "Should have XML user tag")
+    assert.is_not_nil(text:match("<summarize"), "Should have XML summarize tag")
 
     -- Clean up
     run_tab.close("test_run")

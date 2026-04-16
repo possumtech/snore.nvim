@@ -11,37 +11,42 @@ local expanded_schemes = {
   update = true,
   summarize = true,
   assistant = true,
+  error = true,
 }
 
 -- ── Entry formatting ────────────────────────────────────────────────
 
+local function escape_xml(s)
+  return s:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;")
+end
+
 local function format_entry(entry)
   local scheme = entry.scheme or entry.tool or (entry.path and entry.path:match("^(.-)://")) or "?"
-  local turn = entry.turn or ""
   local body = entry.body or ""
+  local turn = entry.turn or ""
   local status = entry.status
 
-  -- Status suffix for non-200
-  local status_str = ""
+  -- Build attribute string
+  local attrs = " turn=\"" .. tostring(turn) .. "\""
   if status and status ~= 200 and status ~= "info" then
-    status_str = " (" .. tostring(status) .. ")"
+    attrs = attrs .. " status=\"" .. tostring(status) .. "\""
   end
 
   if expanded_schemes[scheme] and body ~= "" then
-    local lines = { "[" .. tostring(turn) .. "] " .. scheme .. status_str }
+    local lines = { "<" .. scheme .. attrs .. ">" }
     for _, line in ipairs(vim.split(body, "\n")) do
       table.insert(lines, line)
     end
-    table.insert(lines, "")
+    table.insert(lines, "</" .. scheme .. ">")
     return lines
   end
 
-  -- One-liner with preview
-  local preview = ""
+  -- Self-closing with preview
   if body ~= "" then
-    preview = " — " .. body:gsub("\n", " "):sub(1, 80)
+    local preview = escape_xml(body:gsub("\n", " "):sub(1, 80))
+    return { "<" .. scheme .. attrs .. ">" .. preview .. "</" .. scheme .. ">" }
   end
-  return { "[" .. tostring(turn) .. "] " .. scheme .. status_str .. preview }
+  return { "<" .. scheme .. attrs .. "/>" }
 end
 
 -- ── Scroll management ───────────────────────────────────────────────
@@ -89,8 +94,12 @@ M.open = function(alias, model)
   -- Create waterfall buffer
   local buf = vim.api.nvim_create_buf(false, true)
   vim.api.nvim_set_option_value("buftype", "nofile", { buf = buf })
-  vim.api.nvim_set_option_value("modifiable", false, { buf = buf })
+  vim.api.nvim_set_option_value("filetype", "xml", { buf = buf })
   vim.api.nvim_buf_set_name(buf, "rummy://run/" .. alias)
+
+  -- Write the opening tag
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "<run name=\"" .. alias .. "\">" })
+  vim.api.nvim_set_option_value("modifiable", false, { buf = buf })
   vim.api.nvim_win_set_buf(win, buf)
 
   -- Window options
@@ -189,12 +198,7 @@ M.append_history = function(alias, history, summary)
   local should_scroll = is_at_bottom(tab)
 
   vim.api.nvim_set_option_value("modifiable", true, { buf = tab.waterfall_buf })
-  -- Clear the initial empty line on first write
-  if vim.api.nvim_buf_line_count(tab.waterfall_buf) == 1 and vim.api.nvim_buf_get_lines(tab.waterfall_buf, 0, 1, false)[1] == "" then
-    vim.api.nvim_buf_set_lines(tab.waterfall_buf, 0, -1, false, new_lines)
-  else
-    vim.api.nvim_buf_set_lines(tab.waterfall_buf, -1, -1, false, new_lines)
-  end
+  vim.api.nvim_buf_set_lines(tab.waterfall_buf, -1, -1, false, new_lines)
   vim.api.nvim_set_option_value("modifiable", false, { buf = tab.waterfall_buf })
 
   if should_scroll then
@@ -230,6 +234,10 @@ M.rename = function(old_alias, new_alias)
 
   if vim.api.nvim_buf_is_valid(tab.waterfall_buf) then
     pcall(vim.api.nvim_buf_set_name, tab.waterfall_buf, "rummy://run/" .. new_alias)
+    -- Update the opening tag
+    vim.api.nvim_set_option_value("modifiable", true, { buf = tab.waterfall_buf })
+    vim.api.nvim_buf_set_lines(tab.waterfall_buf, 0, 1, false, { "<run name=\"" .. new_alias .. "\">" })
+    vim.api.nvim_set_option_value("modifiable", false, { buf = tab.waterfall_buf })
   end
 
   M.update_status(new_alias, nil, nil)
