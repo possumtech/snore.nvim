@@ -135,10 +135,17 @@ M.open = function(alias, model)
   vim.api.nvim_set_option_value("foldlevel", 99, { win = win })
   vim.api.nvim_set_option_value("winbar", " ⚡" .. alias .. " ", { win = win })
 
+  -- Create input split at the bottom
+  local input_buf = require("rummy.input").create(alias, model)
+
+  -- Return focus to the waterfall
+  vim.api.nvim_set_current_win(win)
+
   tabs[alias] = {
     tabpage = tabpage,
     waterfall_buf = buf,
     waterfall_win = win,
+    input_buf = input_buf,
     rendered_paths = {},
     model = model,
     current_turn = nil,
@@ -166,6 +173,9 @@ M.close = function(alias)
   end
   if vim.api.nvim_buf_is_valid(tab.waterfall_buf) then
     vim.api.nvim_buf_delete(tab.waterfall_buf, { force = true })
+  end
+  if tab.input_buf and vim.api.nvim_buf_is_valid(tab.input_buf) then
+    vim.api.nvim_buf_delete(tab.input_buf, { force = true })
   end
   tabs[alias] = nil
 end
