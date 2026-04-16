@@ -213,11 +213,9 @@ M.append_history = function(alias, history, summary)
 
       local entry_turn = entry.turn
       if entry_turn and entry_turn ~= tab.current_turn then
-        -- Close previous turn if open
         if tab.current_turn then
           table.insert(new_lines, "    </turn>")
         end
-        -- Open new turn
         table.insert(new_lines, "    <turn n=\"" .. tostring(entry_turn) .. "\">")
         tab.current_turn = entry_turn
       end
@@ -232,32 +230,35 @@ M.append_history = function(alias, history, summary)
     return
   end
 
+  -- Always end with </turn> and </run>
+  local tail = {}
+  if tab.current_turn then table.insert(tail, "    </turn>") end
+  table.insert(tail, "</run>")
+
   local should_scroll = is_at_bottom(tab)
 
   vim.api.nvim_set_option_value("modifiable", true, { buf = tab.waterfall_buf })
-  -- Update run tag with latest telemetry
+  -- Update run tag
   vim.api.nvim_buf_set_lines(tab.waterfall_buf, 0, 1, false, { build_run_tag(alias) })
-  -- Insert before </run> (last line)
+  -- Remove old tail (</turn> and </run>)
   local total = vim.api.nvim_buf_line_count(tab.waterfall_buf)
-  vim.api.nvim_buf_set_lines(tab.waterfall_buf, total - 1, total - 1, false, new_lines)
+  local tail_start = total
+  -- Walk back to find where the tail starts
+  local buf_lines = vim.api.nvim_buf_get_lines(tab.waterfall_buf, 0, -1, false)
+  for i = #buf_lines, 1, -1 do
+    local l = buf_lines[i]:match("^%s*(.-)%s*$")
+    if l == "</run>" or l == "</turn>" then
+      tail_start = i
+    else
+      break
+    end
+  end
+  -- Replace from tail_start to end with new_lines + tail
+  vim.list_extend(new_lines, tail)
+  vim.api.nvim_buf_set_lines(tab.waterfall_buf, tail_start - 1, total, false, new_lines)
   vim.api.nvim_set_option_value("modifiable", false, { buf = tab.waterfall_buf })
 
   if should_scroll then scroll_to_bottom(tab) end
-end
-
--- Close the current turn in the waterfall (called on terminal status)
-M.close_turn = function(alias)
-  local tab = tabs[alias]
-  if not tab or not tab.current_turn then return end
-  if not vim.api.nvim_buf_is_valid(tab.waterfall_buf) then return end
-
-  vim.api.nvim_set_option_value("modifiable", true, { buf = tab.waterfall_buf })
-  local total = vim.api.nvim_buf_line_count(tab.waterfall_buf)
-  vim.api.nvim_buf_set_lines(tab.waterfall_buf, total - 1, total - 1, false, { "    </turn>" })
-  vim.api.nvim_set_option_value("modifiable", false, { buf = tab.waterfall_buf })
-  tab.current_turn = nil
-
-  refresh_run_tag(tab, alias)
 end
 
 M.update_status = function(alias, status, turn)
