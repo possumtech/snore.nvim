@@ -67,6 +67,41 @@ describe("rummy.nvim UI integrity", function()
     run_tab.close("test_run")
   end)
 
+  it("incremental notifications build complete waterfall", function()
+    run_tab.open("test_run", "test_model")
+
+    -- First notification: just prompt
+    run_tab.append_history("test_run", {
+      { tool = "prompt", path = "prompt://1", status = 200, body = "What is 2+2?", turn = 1 },
+    })
+
+    -- Second notification: prompt + search (cumulative)
+    run_tab.append_history("test_run", {
+      { tool = "prompt", path = "prompt://1", status = 200, body = "What is 2+2?", turn = 1 },
+      { tool = "search", path = "search://1", status = 200, body = "10 results", turn = 1 },
+    })
+
+    -- Third notification: all entries including turn 2 (cumulative)
+    run_tab.append_history("test_run", {
+      { tool = "prompt", path = "prompt://1", status = 200, body = "What is 2+2?", turn = 1 },
+      { tool = "search", path = "search://1", status = 200, body = "10 results", turn = 1 },
+      { tool = "set", path = "set://turn_2/known", status = 200, body = "", turn = 2, attributes = '{"target":"known://answer"}' },
+      { tool = "summarize", path = "summarize://1", status = 200, body = "The answer is 4", turn = 2 },
+    })
+
+    local buf = run_tab.get_waterfall_buf("test_run")
+    local text = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
+
+    assert.is_not_nil(text:match("What is 2%+2"), "Prompt missing")
+    assert.is_not_nil(text:match("10 results"), "Search missing")
+    assert.is_not_nil(text:match("<set"), "Set entry missing")
+    assert.is_not_nil(text:match("The answer is 4"), "Summarize missing")
+    assert.is_not_nil(text:match('turn n="1"'), "Turn 1 missing")
+    assert.is_not_nil(text:match('turn n="2"'), "Turn 2 missing")
+
+    run_tab.close("test_run")
+  end)
+
   it("switching to existing tab does not create a new one", function()
     run_tab.open("test_run", "test_model")
     local tabs_after_first = #vim.api.nvim_list_tabpages()

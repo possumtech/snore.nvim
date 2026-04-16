@@ -115,7 +115,13 @@ M.handle_run_state = function(params)
   end
 
   if params.turn ~= nil then state.set_run_turn(params.turn) end
-  if params.status ~= nil then state.set_run_status(params.status) end
+  -- Don't overwrite a terminal status (200, 499, 500) with a mid-turn status (102)
+  if params.status ~= nil then
+    local current = state.get_run_status()
+    if not (type(current) == "number" and current >= 200 and type(params.status) == "number" and params.status < 200) then
+      state.set_run_status(params.status)
+    end
+  end
 
   if params.summary and params.summary ~= "" then
     state.set_run_status_text(params.summary)

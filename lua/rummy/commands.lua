@@ -499,6 +499,7 @@ M.setup = function()
     end
     require("rummy.diff").abort()
     require("rummy.resolve").abort()
+    require("rummy.stream").abort_all()
     client.notify("Stopped", vim.log.levels.INFO)
   end, {})
 
@@ -510,6 +511,7 @@ M.setup = function()
     end
     require("rummy.diff").abort()
     require("rummy.resolve").abort()
+    require("rummy.stream").abort_all()
     if run then require("rummy.run_tab").close(run) end
     client.set_current_run(nil)
     client.reset_run_stats()

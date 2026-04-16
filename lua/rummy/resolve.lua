@@ -131,47 +131,39 @@ local function handle_command(run, path, meta, tool)
     return
   end
 
-  local function execute_async(done)
-    vim.system({ "sh", "-c", command }, { text = true }, function(result)
-      vim.schedule(function()
-        local output = (result.stdout or "") .. (result.stderr or "")
-        if require("rummy.diff").is_yolo() then
-          send_resolve(run, path, "accept", { output = output })
-          if done then done() end
-          return
-        end
-        local preview = output:sub(1, 200)
-        if #output > 200 then preview = preview .. "..." end
-        vim.ui.input({
-          prompt = get_display() .. " [" .. tool .. "] output: " .. preview:gsub("\n", " ") .. " [Enter=send / ESC=withhold]: ",
-        }, function(confirm)
-          if confirm == nil then
-            send_resolve(run, path, "reject")
-          else
-            send_resolve(run, path, "accept", { output = output })
-          end
-          if done then done() end
-        end)
-      end)
-    end)
+  local function start_stream()
+    send_resolve(run, path, "accept")
+    require("rummy.stream").create(run, path, command)
   end
 
-  if require("rummy.diff").is_yolo() then
-    execute_async(nil)
+  if should_auto_accept() then
+    start_stream()
     return
   end
 
   enqueue(function(done)
-    vim.ui.input({
-      prompt = get_display() .. " [" .. tool .. "]: " .. command .. " [Enter=allow / ESC=deny]: ",
-    }, function(input)
-      if input == nil then
-        send_resolve(run, path, "reject")
+    vim.ui.select(
+      { "Run & Send", "Run & Discard", "Reject" },
+      { prompt = get_display() .. " [" .. tool .. "]: " .. command },
+      function(choice)
+        if choice == "Run & Send" then
+          start_stream()
+        elseif choice == "Run & Discard" then
+          send_resolve(run, path, "reject")
+          -- Still run locally, just don't stream to server
+          vim.fn.jobstart({ "sh", "-c", command }, {
+            on_exit = function(_, code)
+              vim.schedule(function()
+                require("rummy.hud").show((code == 0 and "✓" or "✗") .. " " .. command:sub(1, 40) .. " (discarded)")
+              end)
+            end,
+          })
+        else
+          send_resolve(run, path, "reject")
+        end
         done()
-      else
-        execute_async(done)
       end
-    end)
+    )
   end)
 end
 

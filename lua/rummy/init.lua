@@ -5,6 +5,7 @@ M.setup = function(opts)
   cfg.setup(opts)
   require("rummy.commands").setup()
   require("rummy.run_tab").setup()
+  require("rummy.stream").setup()
   require("rummy.statusline").setup_highlights()
   require("rummy.hud").setup_highlights()
 

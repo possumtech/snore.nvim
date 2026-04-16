@@ -13,14 +13,41 @@ local tabs = {} -- alias → tab_state
 --   current_turn = nil,   -- turn number of the currently open <turn> element
 -- }
 
--- Expanded: show full body (multi-line)
-local expanded = { prompt = true, error = true }
-
 -- Hidden: don't show (internal plumbing or data, not logging)
 local hidden = {
   user = true, assistant = true, instructions = true, progress = true,
   known = true, unknown = true,
 }
+
+-- Noisy attributes to exclude
+local attr_blacklist = { merge = true, patch = true }
+
+-- ── Fold expression ─────────────────────────────────────────────────
+
+-- Tags that stay expanded (not folded)
+local open_tags = { prompt = true, update = true, summarize = true }
+
+function _G.RummyWaterfallFold(lnum)
+  local line = vim.fn.getline(lnum)
+  -- Multi-line open tag: check if it's an open_tag
+  local tag = line:match("^%s*<(%w+)[%s>]")
+  if tag then
+    if open_tags[tag] then return "0" end
+    -- Closing tags
+    if line:match("^%s*</") then return "0" end
+    -- Self-closing
+    if line:match("/>%s*$") then return "1" end
+    -- Opening a foldable element
+    return ">1"
+  end
+  -- Lines inside a multi-line element
+  local prev = vim.fn.getline(lnum - 1)
+  if prev:match("^%s*<(%w+)[%s>]") and not prev:match("/>%s*$") then
+    local ptag = prev:match("^%s*<(%w+)")
+    if ptag and open_tags[ptag] then return "0" end
+  end
+  return "="
+end
 
 -- ── Entry formatting ────────────────────────────────────────────────
 
@@ -36,9 +63,6 @@ local function parse_attributes(raw)
   return nil
 end
 
--- Attributes to show as XML attributes on the tag
-local display_attrs = { "file", "path", "command", "question", "summary", "fidelity" }
-
 local function format_entry(entry)
   local scheme = entry.tool or (entry.path and entry.path:match("^(.-)://")) or "?"
   if hidden[scheme] then return nil end
@@ -47,16 +71,22 @@ local function format_entry(entry)
   local status = entry.status
   local parsed = parse_attributes(entry.attributes)
 
-  -- Build XML attribute string from entry attributes
+  -- Build XML attribute string from all entry attributes
   local attrs = ""
   if status and status ~= 200 and status ~= "info" then
     attrs = attrs .. " status=\"" .. tostring(status) .. "\""
   end
   if parsed then
-    for _, key in ipairs(display_attrs) do
-      local val = parsed[key]
-      if val and val ~= "" then
-        attrs = attrs .. " " .. key .. "=\"" .. escape_xml(tostring(val)) .. "\""
+    for key, val in pairs(parsed) do
+      if not attr_blacklist[key] then
+        if type(val) == "string" and val ~= "" then
+          local safe = escape_xml(val:gsub("\n", " "):sub(1, 120))
+          attrs = attrs .. " " .. key .. "=\"" .. safe .. "\""
+        elseif type(val) == "number" then
+          attrs = attrs .. " " .. key .. "=\"" .. tostring(val) .. "\""
+        elseif type(val) == "boolean" then
+          attrs = attrs .. " " .. key .. "=\"" .. tostring(val) .. "\""
+        end
       end
     end
   end
@@ -65,7 +95,7 @@ local function format_entry(entry)
     return { "      <" .. scheme .. attrs .. "/>" }
   end
 
-  if expanded[scheme] or body:find("\n") then
+  if body:find("\n") then
     local lines = { "      <" .. scheme .. attrs .. ">" }
     for _, line in ipairs(vim.split(body, "\n")) do
       table.insert(lines, "        " .. line)
@@ -153,15 +183,16 @@ M.open = function(alias, model)
   vim.api.nvim_set_option_value("filetype", "xml", { buf = buf })
   vim.api.nvim_buf_set_name(buf, "rummy://run/" .. alias)
 
-  vim.api.nvim_buf_set_lines(buf, 0, -1, false, { build_run_tag(alias), "</run>" })
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, { build_run_tag(alias) })
   vim.api.nvim_set_option_value("modifiable", false, { buf = buf })
   vim.api.nvim_win_set_buf(win, buf)
 
   vim.api.nvim_set_option_value("wrap", true, { win = win })
   vim.api.nvim_set_option_value("scrolloff", 3, { win = win })
-  vim.api.nvim_set_option_value("foldmethod", "syntax", { win = win })
+  vim.api.nvim_set_option_value("foldmethod", "expr", { win = win })
+  vim.api.nvim_set_option_value("foldexpr", "v:lua.RummyWaterfallFold(v:lnum)", { win = win })
   vim.api.nvim_set_option_value("foldenable", true, { win = win })
-  vim.api.nvim_set_option_value("foldlevel", 99, { win = win })
+  vim.api.nvim_set_option_value("foldlevel", 0, { win = win })
   vim.api.nvim_set_option_value("number", false, { win = win })
   vim.api.nvim_set_option_value("relativenumber", false, { win = win })
   vim.api.nvim_set_option_value("signcolumn", "no", { win = win })
@@ -233,6 +264,19 @@ M.has_tab = function(alias)
   return tab ~= nil and vim.api.nvim_tabpage_is_valid(tab.tabpage)
 end
 
+M.get_waterfall_win = function(alias)
+  local tab = tabs[alias]
+  if not tab then return nil end
+  -- Find the window showing the waterfall buffer
+  if not vim.api.nvim_tabpage_is_valid(tab.tabpage) then return nil end
+  for _, w in ipairs(vim.api.nvim_tabpage_list_wins(tab.tabpage)) do
+    if vim.api.nvim_win_is_valid(w) and vim.api.nvim_win_get_buf(w) == tab.waterfall_buf then
+      return w
+    end
+  end
+  return nil
+end
+
 M.get_waterfall_buf = function(alias)
   local tab = tabs[alias]
   if tab then return tab.waterfall_buf end
@@ -256,17 +300,16 @@ M.append_history = function(alias, history, summary)
   local tab = tabs[alias]
   if not tab or not vim.api.nvim_buf_is_valid(tab.waterfall_buf) then return end
 
+  -- Only process entries we haven't seen yet
   local new_lines = {}
-
   for _, entry in ipairs(history or {}) do
     if type(entry) == "table" and entry.path and not tab.rendered_paths[entry.path] then
       tab.rendered_paths[entry.path] = true
 
+      -- Open a new turn if needed
       local entry_turn = entry.turn
       if entry_turn and entry_turn ~= tab.current_turn then
-        if tab.current_turn then
-          table.insert(new_lines, "    </turn>")
-        end
+        if tab.current_turn then table.insert(new_lines, "    </turn>") end
         table.insert(new_lines, "    <turn n=\"" .. tostring(entry_turn) .. "\">")
         tab.current_turn = entry_turn
       end
@@ -276,37 +319,15 @@ M.append_history = function(alias, history, summary)
     end
   end
 
-  if #new_lines == 0 then
-    refresh_run_tag(tab, alias)
-    return
-  end
+  -- Update run tag with latest telemetry
+  refresh_run_tag(tab, alias)
 
-  -- Always end with </turn> and </run>
-  local tail = {}
-  if tab.current_turn then table.insert(tail, "    </turn>") end
-  table.insert(tail, "</run>")
+  if #new_lines == 0 then return end
 
   local should_scroll = is_at_bottom(tab)
 
   vim.api.nvim_set_option_value("modifiable", true, { buf = tab.waterfall_buf })
-  -- Update run tag
-  vim.api.nvim_buf_set_lines(tab.waterfall_buf, 0, 1, false, { build_run_tag(alias) })
-  -- Remove old tail (</turn> and </run>)
-  local total = vim.api.nvim_buf_line_count(tab.waterfall_buf)
-  local tail_start = total
-  -- Walk back to find where the tail starts
-  local buf_lines = vim.api.nvim_buf_get_lines(tab.waterfall_buf, 0, -1, false)
-  for i = #buf_lines, 1, -1 do
-    local l = buf_lines[i]:match("^%s*(.-)%s*$")
-    if l == "</run>" or l == "</turn>" then
-      tail_start = i
-    else
-      break
-    end
-  end
-  -- Replace from tail_start to end with new_lines + tail
-  vim.list_extend(new_lines, tail)
-  vim.api.nvim_buf_set_lines(tab.waterfall_buf, tail_start - 1, total, false, new_lines)
+  vim.api.nvim_buf_set_lines(tab.waterfall_buf, -1, -1, false, new_lines)
   vim.api.nvim_set_option_value("modifiable", false, { buf = tab.waterfall_buf })
 
   if should_scroll then scroll_to_bottom(tab) end

@@ -31,9 +31,17 @@ local function log(msg)
 end
 
 local function cleanup()
-  -- Close the diff tab — this closes both windows in it
   if diff_tab and vim.api.nvim_tabpage_is_valid(diff_tab) then
+    -- Fallback tab mode — close the whole tab
     pcall(vim.cmd, "tabclose " .. vim.api.nvim_tabpage_get_number(diff_tab))
+  else
+    -- In-tab mode — close just the diff windows
+    if orig_win and vim.api.nvim_win_is_valid(orig_win) then
+      pcall(vim.api.nvim_win_close, orig_win, true)
+    end
+    if diff_win and vim.api.nvim_win_is_valid(diff_win) then
+      pcall(vim.api.nvim_win_close, diff_win, true)
+    end
   end
   -- Delete scratch buffers
   if orig_buf and vim.api.nvim_buf_is_valid(orig_buf) then
@@ -120,12 +128,23 @@ local function show_current()
 
   local ft = vim.filetype.match({ filename = file_path }) or ""
 
-  -- Dedicated diff tab — isolated from the user's layout and the modal
-  vim.cmd("tabnew")
-  diff_tab = vim.api.nvim_get_current_tabpage()
+  -- Try to open within the run tab; fall back to a new tab
+  local run_tab = require("rummy.run_tab")
+  local run_alias = finding.run or client.get_current_run()
+  local waterfall_win = run_alias and run_tab.get_waterfall_win(run_alias)
 
-  -- Left: editable scratch buffer. For existing files: disk content. For new files: proposed content.
-  -- New files get pre-populated so the user starts with the proposal and can edit before \ae.
+  if waterfall_win then
+    -- Split below the waterfall window
+    vim.api.nvim_set_current_win(waterfall_win)
+    vim.cmd("belowright split")
+    diff_tab = nil
+  else
+    -- No run tab — fall back to a new tab
+    vim.cmd("tabnew")
+    diff_tab = vim.api.nvim_get_current_tabpage()
+  end
+
+  -- Left: editable scratch buffer
   local left_lines = original_lines
   if #left_lines == 0 then left_lines = proposed_lines end
   orig_buf = vim.api.nvim_create_buf(false, true)
@@ -137,7 +156,7 @@ local function show_current()
   orig_win = vim.api.nvim_get_current_win()
   vim.cmd("diffthis")
 
-  -- Right: scratch buffer with proposed content (read-only reference)
+  -- Right: scratch buffer with proposed content (read-only)
   diff_buf = vim.api.nvim_create_buf(false, true)
   vim.api.nvim_buf_set_lines(diff_buf, 0, -1, false, proposed_lines)
   vim.api.nvim_buf_set_name(diff_buf, "rummy://proposed/" .. vim.fn.fnamemodify(file_path, ":t"))
@@ -149,10 +168,10 @@ local function show_current()
   diff_win = vim.api.nvim_get_current_win()
   vim.cmd("diffthis")
 
-  -- Focus the original (left) — that's where the user works
+  -- Focus the original (left)
   vim.api.nvim_set_current_win(orig_win)
 
-  -- Winbar shows persistent diff info instead of a disappearing notification
+  -- Winbar
   local winbar = string.format(
     " Diff %d/%d — %s  │  do/dp  ]c/[c  \\ay=accept  \\ae=edited  \\an=reject",
     current_idx, #pending, file_path

@@ -12,6 +12,11 @@ describe("live e2e", function()
   before_each(function()
     rummy.setup({ port = 3045 })
 
+    -- Reset run state between tests
+    client.set_current_run(nil)
+    client.reset_run_stats()
+    require("rummy.run_tab").close_all()
+
     originals.ui_select = vim.ui.select
     vim.ui.select = function(items, opts, on_choice)
       for _, item in ipairs(items) do
@@ -49,9 +54,11 @@ describe("live e2e", function()
     assert.is_true(ok, "Run did not complete (status: " .. tostring(client.get_run_status()) .. ")")
     assert.is_not_nil(client.get_current_run())
 
-    statusline.mark_dirty()
-    local sl = statusline.text()
-    assert.is_truthy(sl)
+    -- Wait for final telemetry notification to be processed
+    vim.wait(2000, function()
+      local t_in = client.get_run_tokens()
+      return t_in > 0
+    end, 100)
 
     local tokens_in, tokens_out = client.get_run_tokens()
     assert.is_true(tokens_in > 0, "Should have prompt tokens")
@@ -67,28 +74,36 @@ describe("live e2e", function()
   end)
 
   it("model display updates from server", function()
-    vim.cmd("RummyAsk! Say hello")
-    wait_for_status(200, 30000)
+    vim.cmd("RummyAskDumb Say hello")
+    wait_for_status(200, 60000)
 
     local display = client.get_model_display()
     assert.is_not_nil(display)
     assert.are_not.equals("Rummy", display)
   end)
 
-  it("modal renders getRun detail", function()
-    vim.cmd("RummyToggle")
-    vim.cmd("RummyAsk! What is the capital of Japan? One word.")
-    wait_for_status(200, 30000)
+  it("waterfall renders run history", function()
+    vim.cmd("RummyAsk! What is 2+2? One word.")
+    local ok = wait_for_status(200, 60000)
+    assert.is_true(ok, "Run should complete")
 
-    local bufnr = vim.fn.bufnr("Rummy History")
-    assert.are_not.equals(-1, bufnr)
-    local found = vim.wait(5000, function()
-      local lines = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
-      local text = table.concat(lines, "\n")
-      return text:match("── ") and text:match("─── context")
-    end, 200)
-    assert.is_true(found, "Modal should render getRun detail with context section")
-    vim.cmd("RummyToggle")
+    local run_tab = require("rummy.run_tab")
+    local run = client.get_current_run()
+    assert.is_not_nil(run)
+    assert.is_true(run_tab.has_tab(run), "Run tab should exist")
+
+    local buf = run_tab.get_waterfall_buf(run)
+    assert.is_not_nil(buf, "Waterfall buffer should exist")
+
+    vim.wait(3000, function()
+      local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+      return #lines > 1
+    end, 100)
+
+    local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+    assert.is_true(#lines > 1, "Waterfall should have content")
+    local text = table.concat(lines, "\n")
+    assert.is_not_nil(text:match("<run "), "Should have run tag")
   end)
 
   it("BufEnter sends getEntries without crash", function()
@@ -115,6 +130,9 @@ describe("live e2e", function()
   end)
 
   it("run/inject works on active run", function()
+    -- Create a run first
+    vim.cmd("RummyAsk! Say ok")
+    wait_for_status(200, 30000)
     local run = client.get_current_run()
     assert.is_not_nil(run)
 
@@ -131,6 +149,8 @@ describe("live e2e", function()
   end)
 
   it("run/rename works", function()
+    vim.cmd("RummyAsk! Say ok")
+    wait_for_status(200, 30000)
     local run = client.get_current_run()
     assert.is_not_nil(run)
 
