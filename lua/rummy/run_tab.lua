@@ -1,14 +1,26 @@
 -- Run tab management. Each run gets its own tab with a waterfall log.
 
 local M = {}
+local state = require("rummy.state")
 
-local tabs = {} -- alias → { tabpage, waterfall_buf, waterfall_win, rendered_paths, model }
+local tabs = {} -- alias → tab_state
 
--- Expanded: show full body
-local expanded = { prompt = true, summarize = true, update = true, error = true }
+-- tab_state shape:
+-- {
+--   tabpage, waterfall_buf, waterfall_win,
+--   rendered_paths = {},  -- set of entry paths already rendered
+--   model = string|nil,
+--   current_turn = nil,   -- turn number of the currently open <turn> element
+-- }
 
--- Hidden: don't show at all
-local hidden = { user = true, assistant = true, instructions = true, progress = true }
+-- Expanded: show full body (multi-line)
+local expanded = { prompt = true, error = true }
+
+-- Hidden: don't show (internal plumbing or data, not logging)
+local hidden = {
+  user = true, assistant = true, instructions = true, progress = true,
+  known = true, unknown = true,
+}
 
 -- ── Entry formatting ────────────────────────────────────────────────
 
@@ -21,31 +33,28 @@ local function format_entry(entry)
   if hidden[scheme] then return nil end
 
   local body = entry.body or ""
-  local turn = entry.turn
   local status = entry.status
 
-  -- Build attribute string
+  -- Build attribute string (no turn — that's on the <turn> element)
   local attrs = ""
-  if turn and turn ~= "" then attrs = attrs .. " turn=\"" .. tostring(turn) .. "\"" end
   if status and status ~= 200 and status ~= "info" then
     attrs = attrs .. " status=\"" .. tostring(status) .. "\""
   end
 
-  if expanded[scheme] and body ~= "" then
-    local lines = { "<" .. scheme .. attrs .. ">" }
+  if body == "" then
+    return { "      <" .. scheme .. attrs .. "/>" }
+  end
+
+  if expanded[scheme] or body:find("\n") then
+    local lines = { "      <" .. scheme .. attrs .. ">" }
     for _, line in ipairs(vim.split(body, "\n")) do
-      table.insert(lines, line)
+      table.insert(lines, "        " .. line)
     end
-    table.insert(lines, "</" .. scheme .. ">")
+    table.insert(lines, "      </" .. scheme .. ">")
     return lines
   end
 
-  -- One-liner
-  if body ~= "" then
-    local preview = escape_xml(body:gsub("\n", " "):sub(1, 80))
-    return { "<" .. scheme .. attrs .. ">" .. preview .. "</" .. scheme .. ">" }
-  end
-  return { "<" .. scheme .. attrs .. "/>" }
+  return { "      <" .. scheme .. attrs .. ">" .. escape_xml(body) .. "</" .. scheme .. ">" }
 end
 
 -- ── Scroll management ───────────────────────────────────────────────
@@ -73,49 +82,67 @@ local function scroll_to_bottom(tab)
   end
 end
 
+-- ── Run tag with telemetry ──────────────────────────────────────────
+
+local function build_run_tag(alias)
+  local attrs = "name=\"" .. alias .. "\""
+  local model = state.get_run_model()
+  if model then attrs = attrs .. " model=\"" .. model .. "\"" end
+  local tokens_in, tokens_out = state.get_run_tokens()
+  if tokens_in > 0 then attrs = attrs .. " tokens_in=\"" .. tokens_in .. "\"" end
+  if tokens_out > 0 then attrs = attrs .. " tokens_out=\"" .. tokens_out .. "\"" end
+  local cost = state.get_run_cost()
+  if cost and cost > 0 then attrs = attrs .. " cost=\"" .. string.format("%.6f", cost) .. "\"" end
+  return "<run " .. attrs .. ">"
+end
+
+local function refresh_run_tag(tab, alias)
+  if not vim.api.nvim_buf_is_valid(tab.waterfall_buf) then return end
+  vim.api.nvim_set_option_value("modifiable", true, { buf = tab.waterfall_buf })
+  vim.api.nvim_buf_set_lines(tab.waterfall_buf, 0, 1, false, { build_run_tag(alias) })
+  vim.api.nvim_set_option_value("modifiable", false, { buf = tab.waterfall_buf })
+end
+
 -- ── Tab lifecycle ───────────────────────────────────────────────────
 
 M.open = function(alias, model)
   if not alias then return end
 
-  -- If tab exists and is valid, switch to it
   local existing = tabs[alias]
   if existing and vim.api.nvim_tabpage_is_valid(existing.tabpage) then
     vim.api.nvim_set_current_tabpage(existing.tabpage)
     return
   end
 
-  -- Create new tab
   vim.cmd("tabnew")
   local tabpage = vim.api.nvim_get_current_tabpage()
   local win = vim.api.nvim_get_current_win()
 
-  -- Create waterfall buffer
   local buf = vim.api.nvim_create_buf(false, true)
   vim.api.nvim_set_option_value("buftype", "nofile", { buf = buf })
   vim.api.nvim_set_option_value("filetype", "xml", { buf = buf })
   vim.api.nvim_buf_set_name(buf, "rummy://run/" .. alias)
 
-  -- Write the opening tag
-  vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "<run name=\"" .. alias .. "\">" })
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, { build_run_tag(alias), "</run>" })
   vim.api.nvim_set_option_value("modifiable", false, { buf = buf })
   vim.api.nvim_win_set_buf(win, buf)
 
-  -- Window options
   vim.api.nvim_set_option_value("wrap", true, { win = win })
   vim.api.nvim_set_option_value("scrolloff", 3, { win = win })
+  vim.api.nvim_set_option_value("foldmethod", "syntax", { win = win })
+  vim.api.nvim_set_option_value("foldenable", true, { win = win })
+  vim.api.nvim_set_option_value("foldlevel", 99, { win = win })
   vim.api.nvim_set_option_value("winbar", " ⚡" .. alias .. " ", { win = win })
 
-  -- Store state
   tabs[alias] = {
     tabpage = tabpage,
     waterfall_buf = buf,
     waterfall_win = win,
     rendered_paths = {},
     model = model,
+    current_turn = nil,
   }
 
-  -- Clean up on buffer wipe (user closes tab externally)
   vim.api.nvim_create_autocmd("BufWipeout", {
     buffer = buf,
     once = true,
@@ -133,7 +160,6 @@ end
 M.close = function(alias)
   local tab = tabs[alias]
   if not tab then return end
-
   if vim.api.nvim_tabpage_is_valid(tab.tabpage) then
     pcall(vim.cmd, "tabclose " .. vim.api.nvim_tabpage_get_number(tab.tabpage))
   end
@@ -144,9 +170,7 @@ M.close = function(alias)
 end
 
 M.close_all = function()
-  for alias, _ in pairs(tabs) do
-    M.close(alias)
-  end
+  for alias in pairs(tabs) do M.close(alias) end
 end
 
 M.focus = function(alias)
@@ -175,41 +199,55 @@ end
 
 M.append_history = function(alias, history, summary)
   if not alias then return end
-
-  -- Lazy-create tab if notification arrives before startRun callback
-  if not M.has_tab(alias) then
-    M.open(alias)
-  end
+  if not M.has_tab(alias) then M.open(alias) end
 
   local tab = tabs[alias]
   if not tab or not vim.api.nvim_buf_is_valid(tab.waterfall_buf) then return end
 
   local new_lines = {}
+
   for _, entry in ipairs(history or {}) do
     if type(entry) == "table" and entry.path and not tab.rendered_paths[entry.path] then
       tab.rendered_paths[entry.path] = true
+
+      local entry_turn = entry.turn
+      if entry_turn and entry_turn ~= tab.current_turn then
+        -- Close previous turn if open
+        if tab.current_turn then
+          table.insert(new_lines, "    </turn>")
+        end
+        -- Open new turn
+        table.insert(new_lines, "    <turn n=\"" .. tostring(entry_turn) .. "\">")
+        tab.current_turn = entry_turn
+      end
+
       local lines = format_entry(entry)
       if lines then vim.list_extend(new_lines, lines) end
     end
   end
 
-  if #new_lines == 0 then return end
+  if #new_lines == 0 then
+    -- Still refresh the run tag for updated telemetry
+    refresh_run_tag(tab, alias)
+    return
+  end
 
   local should_scroll = is_at_bottom(tab)
 
   vim.api.nvim_set_option_value("modifiable", true, { buf = tab.waterfall_buf })
-  vim.api.nvim_buf_set_lines(tab.waterfall_buf, -1, -1, false, new_lines)
+  -- Update run tag with latest telemetry
+  vim.api.nvim_buf_set_lines(tab.waterfall_buf, 0, 1, false, { build_run_tag(alias) })
+  -- Insert before </run> (last line)
+  local total = vim.api.nvim_buf_line_count(tab.waterfall_buf)
+  vim.api.nvim_buf_set_lines(tab.waterfall_buf, total - 1, total - 1, false, new_lines)
   vim.api.nvim_set_option_value("modifiable", false, { buf = tab.waterfall_buf })
 
-  if should_scroll then
-    scroll_to_bottom(tab)
-  end
+  if should_scroll then scroll_to_bottom(tab) end
 end
 
 M.update_status = function(alias, status, turn)
   local tab = tabs[alias]
-  if not tab then return end
-  if not vim.api.nvim_tabpage_is_valid(tab.tabpage) then return end
+  if not tab or not vim.api.nvim_tabpage_is_valid(tab.tabpage) then return end
 
   local icon = ({
     thinking = "◌", processing = "◉", retrying = "↻",
@@ -234,9 +272,8 @@ M.rename = function(old_alias, new_alias)
 
   if vim.api.nvim_buf_is_valid(tab.waterfall_buf) then
     pcall(vim.api.nvim_buf_set_name, tab.waterfall_buf, "rummy://run/" .. new_alias)
-    -- Update the opening tag
     vim.api.nvim_set_option_value("modifiable", true, { buf = tab.waterfall_buf })
-    vim.api.nvim_buf_set_lines(tab.waterfall_buf, 0, 1, false, { "<run name=\"" .. new_alias .. "\">" })
+    vim.api.nvim_buf_set_lines(tab.waterfall_buf, 0, 1, false, { build_run_tag(new_alias) })
     vim.api.nvim_set_option_value("modifiable", false, { buf = tab.waterfall_buf })
   end
 
@@ -246,7 +283,6 @@ end
 -- ── Setup ───────────────────────────────────────────────────────────
 
 M.setup = function()
-  -- Cleanup all tabs on plugin re-setup
   M.close_all()
 end
 
