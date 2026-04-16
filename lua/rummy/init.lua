@@ -4,7 +4,7 @@ M.setup = function(opts)
   local cfg = require("rummy.config")
   cfg.setup(opts)
   require("rummy.commands").setup()
-  require("rummy.ui").setup()
+  require("rummy.run_tab").setup()
   require("rummy.statusline").setup_highlights()
   require("rummy.hud").setup_highlights()
 

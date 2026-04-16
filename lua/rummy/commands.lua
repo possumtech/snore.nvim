@@ -39,16 +39,52 @@ local function build_request_params(opts)
   return params
 end
 
-local function needs_model(opts)
-  if opts.reset then return true end
+local function resolve_run_then(callback)
   local client = require("rummy.client")
-  local has_model = client.consume_selected_model()
-  if has_model then
-    client.set_selected_model(has_model)
-    return false
+  local run_tab = require("rummy.run_tab")
+
+  -- If on a run tab, use that run
+  local tab_alias = run_tab.current_alias()
+  if tab_alias then
+    callback(tab_alias, client.get_run_model())
+    return
   end
-  if client.get_run_model() then return false end
-  return true
+
+  -- If there's a current run with a model, use it
+  local current = client.get_current_run()
+  if current and client.get_run_model() then
+    callback(current, client.get_run_model())
+    return
+  end
+
+  -- Show picker: existing runs + "New Run"
+  client.send("getRuns", {}, false, function(runs)
+    local items = { "New Run" }
+    local run_map = {}
+    for _, r in ipairs(runs or {}) do
+      local label = r.run .. " [" .. tostring(r.turn or 0) .. "] " .. (r.summary or ""):sub(1, 40)
+      table.insert(items, label)
+      run_map[label] = r.run
+    end
+
+    vim.ui.select(items, { prompt = "Select Run:" }, function(choice)
+      if not choice then return end
+      if choice == "New Run" then
+        M.pick_model_then(function(model)
+          callback(client.get_current_run(), model)
+        end, true)
+      else
+        local alias = run_map[choice]
+        client.set_current_run(alias)
+        client.send("getRun", { run = alias }, false, function(result)
+          if result.model then client.set_run_model(result.model) end
+          run_tab.open(alias, result.model)
+          run_tab.append_history(alias, (result.context or {}).history, result.last_summary)
+          callback(alias, result.model or client.get_run_model())
+        end)
+      end
+    end)
+  end)
 end
 
 local function format_model_tokens(n)
@@ -102,6 +138,7 @@ M.pick_model_then = function(callback, force_new)
       client.send("startRun", { model = alias }, false, function(result)
         if result.run then
           client.set_current_run(result.run)
+          require("rummy.run_tab").open(result.run, alias)
           vim.cmd("redrawstatus")
         end
         callback(alias)
@@ -111,26 +148,30 @@ M.pick_model_then = function(callback, force_new)
 end
 
 M.ask = function(opts)
-  if needs_model(opts) then
+  if opts.reset then
     M.pick_model_then(function()
       local params = build_request_params(opts)
       require("rummy.client").send("ask", params)
-    end, opts.reset)
+    end, true)
   else
-    local params = build_request_params(opts)
-    require("rummy.client").send("ask", params)
+    resolve_run_then(function()
+      local params = build_request_params(opts)
+      require("rummy.client").send("ask", params)
+    end)
   end
 end
 
 M.act = function(opts)
-  if needs_model(opts) then
+  if opts.reset then
     M.pick_model_then(function()
       local params = build_request_params(opts)
       require("rummy.client").send("act", params)
-    end, opts.reset)
+    end, true)
   else
-    local params = build_request_params(opts)
-    require("rummy.client").send("act", params)
+    resolve_run_then(function()
+      local params = build_request_params(opts)
+      require("rummy.client").send("act", params)
+    end)
   end
 end
 
@@ -323,8 +364,29 @@ M.setup = function()
     require("rummy.client").send("getEntries", { pattern = rel })
   end, { nargs = "?", complete = "file" })
 
+  local return_tabpage = nil
+
   vim.api.nvim_create_user_command("RummyToggle", function()
-    require("rummy.ui").toggle()
+    local run_tab = require("rummy.run_tab")
+    local alias = run_tab.current_alias()
+    if alias then
+      -- On a run tab — go back to the tab we came from
+      if return_tabpage and vim.api.nvim_tabpage_is_valid(return_tabpage) then
+        vim.api.nvim_set_current_tabpage(return_tabpage)
+      else
+        vim.cmd("tabprevious")
+      end
+      return_tabpage = nil
+    else
+      -- Not on a run tab — remember where we are, then focus the run tab
+      return_tabpage = vim.api.nvim_get_current_tabpage()
+      local run = require("rummy.client").get_current_run()
+      if run and run_tab.has_tab(run) then
+        run_tab.focus(run)
+      elseif run then
+        run_tab.open(run)
+      end
+    end
   end, {})
 
   -- Diff Management
@@ -449,9 +511,9 @@ M.setup = function()
     end
     require("rummy.diff").abort()
     require("rummy.resolve").abort()
+    if run then require("rummy.run_tab").close(run) end
     client.set_current_run(nil)
     client.reset_run_stats()
-    require("rummy.ui").setup()
     client.notify("Run cleared", vim.log.levels.INFO)
   end, {})
 
@@ -535,7 +597,7 @@ M.setup = function()
   vim.api.nvim_create_user_command("AI", function(opts)
     local args = opts.args
     if args == "" then
-      require("rummy.ui").toggle()
+      vim.cmd("RummyToggle")
       return
     end
 

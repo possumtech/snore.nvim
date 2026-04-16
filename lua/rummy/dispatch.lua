@@ -67,13 +67,16 @@ M.handle_response = function(req_meta, result)
       if result.status then state.set_run_status(result.status) end
       if result.turn then state.set_run_turn(result.turn) end
       redraw_statusline()
-      require("rummy.ui").render_run_detail(result)
+      local run_tab = require("rummy.run_tab")
+      run_tab.open(result.run, result.model)
+      run_tab.append_history(result.run, (result.context or {}).history, result.last_summary)
     end)
   elseif method == "RUN/RENAME" then
     vim.schedule(function()
       if result.run then
+        local old = state.get_current_run()
         state.set_current_run(result.run)
-        require("rummy.ui").update_title()
+        require("rummy.run_tab").rename(old, result.run)
         require("rummy.client").notify("Renamed to '" .. result.run .. "'")
         redraw_statusline()
       end
@@ -157,7 +160,7 @@ M.handle_run_state = function(params)
     if not state.get_context_effective() then state.set_context_effective(tel.context_size) end
   end
 
-  require("rummy.ui").on_run_state(params.run, params)
+  require("rummy.run_tab").append_history(params.run, params.history, params.summary)
   local hud = require("rummy.hud")
   hud.clear_all_virtual_text()
   redraw_statusline()
@@ -222,6 +225,8 @@ M.handle_run_progress = function(params)
         hud.set_virtual_text(buf, vtext)
       end
     end
+
+    require("rummy.run_tab").update_status(params.run, status, seq)
   end)
 end
 

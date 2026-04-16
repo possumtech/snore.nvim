@@ -1,52 +1,82 @@
 local rummy = require("rummy")
+local run_tab = require("rummy.run_tab")
 
 describe("rummy.nvim UI integrity", function()
   before_each(function()
     rummy.setup()
-    rummy.apply_default_keymaps()
   end)
 
-  it("actually opens a visible modal on toggle", function()
-    -- Get window count before
-    local wins_before = #vim.api.nvim_list_wins()
-    
-    vim.cmd("RummyToggle")
-    
-    -- Verify a new window exists
-    local wins_after = vim.api.nvim_list_wins()
-    assert.are.equals(wins_before + 1, #wins_after, "A new window should have been opened")
-    
-    -- Verify it is a floating window
-    local win = wins_after[#wins_after]
-    local config = vim.api.nvim_win_get_config(win)
-    assert.are_not.equals("", config.relative, "The window should be floating (relative to editor)")
-    
-    -- Verify content
-    local buf = vim.api.nvim_win_get_buf(win)
-    local lines = vim.api.nvim_buf_get_lines(buf, 0, 1, false)
-    assert.are.equals("", lines[1], "The modal should be empty initially")
-    
-    -- Verify read-only status
-    local modifiable = vim.api.nvim_buf_get_option(buf, "modifiable")
-    assert.is_false(modifiable, "The history modal must be read-only")
-    
-    -- Close it
-    vim.cmd("RummyToggle")
-    assert.are.equals(wins_before, #vim.api.nvim_list_wins(), "The window should have been closed")
+  it("opens a run tab with a waterfall buffer", function()
+    local tabs_before = #vim.api.nvim_list_tabpages()
+
+    run_tab.open("test_run", "test_model")
+
+    local tabs_after = #vim.api.nvim_list_tabpages()
+    assert.are.equals(tabs_before + 1, tabs_after, "A new tab should have been opened")
+
+    assert.is_true(run_tab.has_tab("test_run"))
+    assert.are.equals("test_run", run_tab.current_alias())
+
+    -- Verify buffer is read-only
+    local buf = vim.api.nvim_get_current_buf()
+    assert.is_false(vim.api.nvim_get_option_value("modifiable", { buf = buf }))
+
+    -- Clean up
+    run_tab.close("test_run")
+    assert.is_false(run_tab.has_tab("test_run"))
   end)
 
-  it("renders server-side text correctly", function()
-    vim.cmd("RummyToggle")
-    local win = vim.api.nvim_get_current_win()
-    local buf = vim.api.nvim_win_get_buf(win)
-    
-    -- Programmatically trigger a render (simulating server notification)
-    require("rummy.ui").render("Hello from Server", false)
-    
-    local lines = vim.api.nvim_buf_get_lines(buf, 0, 1, false)
-    assert.are.equals("Hello from Server", lines[1], "The UI should reflect the rendered text")
-    
-    -- Verify it remains read-only after rendering
-    assert.is_false(vim.api.nvim_buf_get_option(buf, "modifiable"), "Modal must remain read-only after render")
+  it("appends history entries to the waterfall", function()
+    run_tab.open("test_run", "test_model")
+
+    run_tab.append_history("test_run", {
+      { scheme = "user", path = "user://1", status = 200, body = "Hello world", turn = 1 },
+      { scheme = "summarize", path = "summarize://1", status = 200, body = "Greeted", turn = 1 },
+    })
+
+    local buf = vim.api.nvim_get_current_buf()
+    local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+    local text = table.concat(lines, "\n")
+
+    assert.is_not_nil(text:match("Hello world"), "User prompt should be in waterfall")
+    assert.is_not_nil(text:match("Greeted"), "Summary should be in waterfall")
+
+    -- Clean up
+    run_tab.close("test_run")
+  end)
+
+  it("deduplicates history entries", function()
+    run_tab.open("test_run", "test_model")
+
+    local history = {
+      { scheme = "user", path = "user://1", status = 200, body = "First", turn = 1 },
+    }
+
+    run_tab.append_history("test_run", history)
+    run_tab.append_history("test_run", history)
+
+    local buf = vim.api.nvim_get_current_buf()
+    local lines = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+    local count = 0
+    for _, l in ipairs(lines) do
+      if l:match("First") then count = count + 1 end
+    end
+    assert.are.equals(1, count, "Entry should appear only once")
+
+    run_tab.close("test_run")
+  end)
+
+  it("switching to existing tab does not create a new one", function()
+    run_tab.open("test_run", "test_model")
+    local tabs_after_first = #vim.api.nvim_list_tabpages()
+
+    -- Switch away
+    vim.cmd("tabnew")
+    -- Switch back
+    run_tab.open("test_run", "test_model")
+
+    assert.are.equals(tabs_after_first + 1, #vim.api.nvim_list_tabpages(), "Should have the extra temp tab, not another run tab")
+
+    run_tab.close("test_run")
   end)
 end)
