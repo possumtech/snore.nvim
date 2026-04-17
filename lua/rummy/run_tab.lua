@@ -25,7 +25,7 @@ local attr_blacklist = { merge = true, patch = true }
 -- ── Fold expression ─────────────────────────────────────────────────
 
 -- Tags that stay expanded (not folded)
-local open_tags = { prompt = true, update = true, summarize = true }
+local open_tags = { prompt = true, update = true }
 
 function _G.RummyWaterfallFold(lnum)
   local line = vim.fn.getline(lnum)
@@ -109,17 +109,12 @@ end
 
 -- ── Scroll management ───────────────────────────────────────────────
 
-local function is_at_bottom(tab)
+local function should_auto_scroll(tab)
   if not vim.api.nvim_tabpage_is_valid(tab.tabpage) then return true end
-  for _, win in ipairs(vim.api.nvim_tabpage_list_wins(tab.tabpage)) do
-    if vim.api.nvim_win_is_valid(win) and vim.api.nvim_win_get_buf(win) == tab.waterfall_buf then
-      local top = vim.fn.line("w0", win)
-      local height = vim.api.nvim_win_get_height(win)
-      local total = vim.api.nvim_buf_line_count(tab.waterfall_buf)
-      if (top + height - 1) >= (total - 3) then return true end
-    end
-  end
-  return false
+  local cur_win = vim.api.nvim_get_current_win()
+  local cur_buf = vim.api.nvim_win_is_valid(cur_win) and vim.api.nvim_win_get_buf(cur_win)
+  -- Don't scroll if the user is reading the waterfall
+  return cur_buf ~= tab.waterfall_buf
 end
 
 local function scroll_to_bottom(tab)
@@ -324,7 +319,7 @@ M.append_history = function(alias, history, summary)
 
   if #new_lines == 0 then return end
 
-  local should_scroll = is_at_bottom(tab)
+  local should_scroll = should_auto_scroll(tab)
 
   vim.api.nvim_set_option_value("modifiable", true, { buf = tab.waterfall_buf })
   vim.api.nvim_buf_set_lines(tab.waterfall_buf, -1, -1, false, new_lines)

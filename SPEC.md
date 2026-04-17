@@ -153,7 +153,7 @@ Numbering: `S-{section}.{item}`. Test coverage column references test file and c
 | S-6.5 | Hidden schemes: user, assistant, instructions, progress, known, unknown | `ui_integrity: hidden schemes are not rendered` |
 | S-6.6 | Blacklisted attributes: merge, patch | `ui_integrity: blacklisted attributes are stripped` |
 | S-6.7 | Auto-scroll to bottom unless user scrolled up | — |
-| S-6.8 | Fold: prompt/update/summarize expanded, everything else folded | — |
+| S-6.8 | Fold: prompt/update expanded, everything else folded | — |
 | S-6.9 | `<run>` tag refreshed with telemetry on append | — |
 | S-6.10 | Terminal status appends `</turn></run>` | `ui_integrity: close_document appends closing tags` |
 | S-6.11 | Switching to existing tab does not create duplicate | `ui_integrity: switching to existing tab does not create a new one` |

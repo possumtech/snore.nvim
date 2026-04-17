@@ -31,7 +31,7 @@ describe("rummy.nvim UI integrity", function()
 
     run_tab.append_history("test_run", {
       { scheme = "prompt", path = "prompt://1", status = 200, body = "Hello world", turn = 1 },
-      { scheme = "summarize", path = "summarize://1", status = 200, body = "Greeted", turn = 1 },
+      { scheme = "update", path = "update://done_1", status = 200, body = "Greeted", turn = 1 },
     })
 
     local buf = run_tab.get_waterfall_buf("test_run")
@@ -41,7 +41,7 @@ describe("rummy.nvim UI integrity", function()
     assert.is_not_nil(text:match("Hello world"), "Prompt body should be in waterfall")
     assert.is_not_nil(text:match("Greeted"), "Summary body should be in waterfall")
     assert.is_not_nil(text:match("<prompt"), "Should have XML prompt tag")
-    assert.is_not_nil(text:match("<summarize"), "Should have XML summarize tag")
+    assert.is_not_nil(text:match("<update"), "Should have XML update tag")
 
     run_tab.close("test_run")
   end)
@@ -86,7 +86,7 @@ describe("rummy.nvim UI integrity", function()
       { tool = "prompt", path = "prompt://1", status = 200, body = "What is 2+2?", turn = 1 },
       { tool = "search", path = "search://1", status = 200, body = "10 results", turn = 1 },
       { tool = "set", path = "set://turn_2/known", status = 200, body = "", turn = 2, attributes = '{"target":"known://answer"}' },
-      { tool = "summarize", path = "summarize://1", status = 200, body = "The answer is 4", turn = 2 },
+      { tool = "update", path = "update://done_2", status = 200, body = "The answer is 4", turn = 2 },
     })
 
     local buf = run_tab.get_waterfall_buf("test_run")

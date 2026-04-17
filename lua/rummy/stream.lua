@@ -180,14 +180,10 @@ function flush_chunks(handle)
   handle.pending_chunks.stdout = {}
   handle.pending_chunks.stderr = {}
 
-  -- Append to buffer
-  local at_bottom = true
-  if vim.api.nvim_win_is_valid(handle.win) then
-    local top = vim.fn.line("w0", handle.win)
-    local height = vim.api.nvim_win_get_height(handle.win)
-    local total = vim.api.nvim_buf_line_count(handle.buf)
-    at_bottom = (top + height - 1) >= (total - 3)
-  end
+  -- Auto-scroll unless user is focused on the stream buffer
+  local cur_win = vim.api.nvim_get_current_win()
+  local cur_buf = vim.api.nvim_win_is_valid(cur_win) and vim.api.nvim_win_get_buf(cur_win)
+  local should_scroll = cur_buf ~= handle.buf
 
   vim.api.nvim_set_option_value("modifiable", true, { buf = handle.buf })
   local total = vim.api.nvim_buf_line_count(handle.buf)
@@ -208,8 +204,7 @@ function flush_chunks(handle)
     end
   end
 
-  -- Auto-scroll
-  if at_bottom and vim.api.nvim_win_is_valid(handle.win) then
+  if should_scroll and vim.api.nvim_win_is_valid(handle.win) then
     pcall(vim.api.nvim_win_set_cursor, handle.win, { vim.api.nvim_buf_line_count(handle.buf), 0 })
   end
 end
