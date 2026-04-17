@@ -65,6 +65,7 @@ end
 describe("command sanity", function()
   before_each(function()
     install_mocks()
+    require("rummy.run_tab").close_all()
     -- Set a current run so standard ask/act don't trigger model picker
     client.set_current_run("test_run")
     -- Seed model list so reset/fork can auto-pick via mocked vim.ui.select

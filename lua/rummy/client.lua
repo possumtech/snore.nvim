@@ -1,6 +1,5 @@
 -- Thin facade over state, transport, and dispatch.
 -- Re-exports the public API so existing code continues to require("rummy.client").
--- Aligned with CLIENT.md v2 interface.
 
 local M = {}
 local state = require("rummy.state")
@@ -29,7 +28,6 @@ M.get_run_model = state.get_run_model
 M.set_run_model = state.set_run_model
 M.get_context_effective = state.get_context_effective
 M.get_context_max = state.get_context_max
-M.reset_run_stats = state.reset_run_stats
 M.is_project_file = state.is_project_file
 M.get_relative_path = state.get_relative_path
 
@@ -50,46 +48,44 @@ M.notify = function(msg, level)
   vim.cmd("redrawstatus")
 end
 
--- Run config: temperature, contextLimit, persona, model — all via run/config
-M.set_temperature = function(t)
-  local run = state.get_current_run()
+M.set_temperature = function(t, run)
+  run = run or state.get_current_run()
   if not run then M.notify("No active run", vim.log.levels.WARN); return end
   M.send("run/config", { run = run, temperature = t })
 end
 
-M.context_down = function()
-  local eff = state.get_context_effective()
+M.context_down = function(run)
+  run = run or state.get_current_run()
+  local eff = state.get_context_effective(run)
   if not eff then M.notify("No context size known yet", vim.log.levels.WARN); return end
-  local run = state.get_current_run()
   if not run then M.notify("No active run", vim.log.levels.WARN); return end
   local new_limit = math.floor(eff * 0.9)
-  state.set_context_effective(new_limit)
+  state.set_context_effective(run, new_limit)
   M.send("run/config", { run = run, contextLimit = new_limit })
   M.notify("Context: " .. new_limit .. " tokens")
 end
 
-M.context_up = function()
-  local eff = state.get_context_effective()
+M.context_up = function(run)
+  run = run or state.get_current_run()
+  local eff = state.get_context_effective(run)
   if not eff then M.notify("No context size known yet", vim.log.levels.WARN); return end
-  local run = state.get_current_run()
   if not run then M.notify("No active run", vim.log.levels.WARN); return end
   local new_limit = math.floor(eff * 1.1)
-  state.set_context_effective(new_limit)
+  state.set_context_effective(run, new_limit)
   M.send("run/config", { run = run, contextLimit = new_limit })
   M.notify("Context: " .. new_limit .. " tokens")
 end
 
-M.context_reset = function()
-  local run = state.get_current_run()
+M.context_reset = function(run)
+  run = run or state.get_current_run()
   if not run then M.notify("No active run", vim.log.levels.WARN); return end
-  state.set_context_effective(nil)
+  state.set_context_effective(run, nil)
   M.send("run/config", { run = run, contextLimit = vim.NIL })
   M.notify("Context: reset to model default")
 end
 
--- Skills: per-run, server loads from config dir
-M.query_skills = function(callback)
-  local run = state.get_current_run()
+M.query_skills = function(callback, run)
+  run = run or state.get_current_run()
   if not run then
     if callback then callback({}) end
     return

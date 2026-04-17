@@ -136,12 +136,12 @@ end
 
 local function build_run_tag(alias)
   local attrs = "name=\"" .. alias .. "\""
-  local model = state.get_run_model()
+  local model = state.get_run_model(alias)
   if model then attrs = attrs .. " model=\"" .. model .. "\"" end
-  local tokens_in, tokens_out = state.get_run_tokens()
+  local tokens_in, tokens_out = state.get_run_tokens(alias)
   if tokens_in > 0 then attrs = attrs .. " tokens_in=\"" .. tokens_in .. "\"" end
   if tokens_out > 0 then attrs = attrs .. " tokens_out=\"" .. tokens_out .. "\"" end
-  local cost = state.get_run_cost()
+  local cost = state.get_run_cost(alias)
   if cost and cost > 0 then attrs = attrs .. " cost=\"" .. string.format("%.6f", cost) .. "\"" end
   return "<run " .. attrs .. ">"
 end
@@ -359,8 +359,8 @@ M.update_status = function(alias, status, turn)
     [100] = "◌", [102] = "◉", [200] = "✓", [202] = "⏳", [499] = "✗", [500] = "✗",
   })[status] or ""
   local turn_str = turn and ("[" .. tostring(turn) .. "]") or ""
-  local model = tab.model or state.get_run_model() or ""
-  local cost = state.get_run_cost()
+  local model = tab.model or state.get_run_model(alias) or ""
+  local cost = state.get_run_cost(alias)
   local cost_str = cost and cost > 0 and ("$" .. string.format("%.4f", cost)) or ""
   local winbar = " ⚡" .. alias .. " " .. model .. " " .. turn_str .. icon
   if cost_str ~= "" then winbar = winbar .. " " .. cost_str end

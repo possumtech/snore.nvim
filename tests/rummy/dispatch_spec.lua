@@ -1,6 +1,9 @@
 local rummy = require("rummy")
 local client = require("rummy.client")
+local state = require("rummy.state")
 local diff = require("rummy.diff")
+
+local RUN = "run-dispatch-1"
 
 local sent = {}
 local notifications = {}
@@ -68,8 +71,8 @@ local function dispatch(payload)
 end
 
 local function make_state(overrides)
-  local state = {
-    run = "run-dispatch-1",
+  local s = {
+    run = RUN,
     turn = 1,
     status = "running",
     summary = nil,
@@ -88,16 +91,16 @@ local function make_state(overrides)
     },
   }
   if overrides then
-    for k, v in pairs(overrides) do state[k] = v end
+    for k, v in pairs(overrides) do s[k] = v end
   end
-  return state
+  return s
 end
 
 describe("notification dispatch chain", function()
   before_each(function()
     rummy.setup({ port = 3045 })
     install_mocks()
-    client.reset_run_stats()
+    client.set_current_run(nil)
   end)
 
   after_each(function()
@@ -127,16 +130,16 @@ describe("notification dispatch chain", function()
         method = "run/state",
         params = make_state({ summary = "Done reading files." }),
       })
-      assert.are.equals("Done reading files.", client.get_run_status_text())
+      assert.are.equals("Done reading files.", state.get_run_status_text(RUN))
     end)
 
-    it("run name becomes the display", function()
+    it("telemetry model alias becomes the display", function()
       dispatch({
         method = "run/state",
         params = make_state(),
       })
-      local display = client.get_model_display()
-      assert.are.equals("run-dispatch-1", display)
+      local display = state.get_model_display(RUN)
+      assert.are.equals("xpro", display)
     end)
 
     it("telemetry tokens are set directly", function()
@@ -151,7 +154,7 @@ describe("notification dispatch chain", function()
           },
         }),
       })
-      local tok_in, tok_out = client.get_run_tokens()
+      local tok_in, tok_out = state.get_run_tokens(RUN)
       assert.are.equals(500, tok_in)
       assert.are.equals(200, tok_out)
     end)
@@ -161,7 +164,7 @@ describe("notification dispatch chain", function()
         method = "run/state",
         params = make_state({ status = "completed" }),
       })
-      assert.are.equals("completed", client.get_run_status())
+      assert.are.equals("completed", state.get_run_status(RUN))
     end)
 
     it("turn sequence is tracked", function()
@@ -169,7 +172,7 @@ describe("notification dispatch chain", function()
         method = "run/state",
         params = make_state({ turn = 7 }),
       })
-      assert.are.equals(7, client.get_run_turn())
+      assert.are.equals(7, state.get_run_turn(RUN))
     end)
 
     it("cost from telemetry sets cost directly", function()
@@ -184,7 +187,7 @@ describe("notification dispatch chain", function()
           },
         }),
       })
-      local cost = client.get_run_cost()
+      local cost = state.get_run_cost(RUN)
       assert.is_near(0.0042, cost, 0.00001)
     end)
 
@@ -192,6 +195,14 @@ describe("notification dispatch chain", function()
       assert.has_no.errors(function()
         dispatch({ method = "run/state", params = {} })
       end)
+    end)
+
+    it("does not set current_run from notification", function()
+      dispatch({
+        method = "run/state",
+        params = make_state(),
+      })
+      assert.is_nil(client.get_current_run())
     end)
 
     it("run/proposal with ask_user triggers vim.ui.select", function()
@@ -291,38 +302,61 @@ describe("notification dispatch chain", function()
       assert.are.equals("run/resolve", msg.method)
       assert.are.equals("accept", msg.params.resolution.action)
     end)
+
+    it("two runs don't clobber each other", function()
+      dispatch({
+        method = "run/state",
+        params = make_state({ run = "run-a", status = 200, telemetry = { modelAlias = "model-a", cost = 0.01 } }),
+      })
+      dispatch({
+        method = "run/state",
+        params = make_state({ run = "run-b", status = 102, telemetry = { modelAlias = "model-b", cost = 0.05 } }),
+      })
+
+      assert.are.equals(200, state.get_run_status("run-a"))
+      assert.are.equals(102, state.get_run_status("run-b"))
+      assert.is_near(0.01, state.get_run_cost("run-a"), 0.001)
+      assert.is_near(0.05, state.get_run_cost("run-b"), 0.001)
+      assert.are.equals("model-a", state.get_model_display("run-a"))
+      assert.are.equals("model-b", state.get_model_display("run-b"))
+    end)
   end)
 
   -- ── run/progress ────────────────────────────────────────────────────
 
   describe("run/progress", function()
     it("thinking status updates run_status", function()
-      dispatch({ method = "run/progress", params = { status = "thinking", turn = 1 } })
-      assert.are.equals("thinking", client.get_run_status())
+      dispatch({ method = "run/progress", params = { run = RUN, status = "thinking", turn = 1 } })
+      assert.are.equals("thinking", state.get_run_status(RUN))
     end)
 
     it("processing status updates run_status", function()
-      dispatch({ method = "run/progress", params = { status = "processing", turn = 2 } })
-      assert.are.equals("processing", client.get_run_status())
+      dispatch({ method = "run/progress", params = { run = RUN, status = "processing", turn = 2 } })
+      assert.are.equals("processing", state.get_run_status(RUN))
     end)
 
     it("null model fields do not crash and display unchanged", function()
-      local before = client.get_model_display()
+      local before = state.get_model_display(RUN)
       assert.has_no.errors(function()
-        dispatch({ method = "run/progress", params = { status = "thinking", model = vim.NIL } })
+        dispatch({ method = "run/progress", params = { run = RUN, status = "thinking", model = vim.NIL } })
       end)
-      assert.are.equals(before, client.get_model_display())
+      assert.are.equals(before, state.get_model_display(RUN))
     end)
 
     it("turn sequence tracked from progress", function()
-      dispatch({ method = "run/progress", params = { status = "thinking", turn = 5 } })
-      assert.are.equals(5, client.get_run_turn())
+      dispatch({ method = "run/progress", params = { run = RUN, status = "thinking", turn = 5 } })
+      assert.are.equals(5, state.get_run_turn(RUN))
     end)
 
     it("progress does not crash with model info", function()
       assert.has_no.errors(function()
-        dispatch({ method = "run/progress", params = { status = "thinking", model = { alias = "opus-5" } } })
+        dispatch({ method = "run/progress", params = { run = RUN, status = "thinking", model = { alias = "opus-5" } } })
       end)
+    end)
+
+    it("does not set current_run from notification", function()
+      dispatch({ method = "run/progress", params = { run = RUN, status = "thinking", turn = 1 } })
+      assert.is_nil(client.get_current_run())
     end)
   end)
 
@@ -364,8 +398,8 @@ describe("notification dispatch chain", function()
     end)
 
     it("run/progress with no status defaults to thinking", function()
-      dispatch({ method = "run/progress", params = {} })
-      assert.are.equals("thinking", client.get_run_status())
+      dispatch({ method = "run/progress", params = { run = RUN } })
+      assert.are.equals("thinking", state.get_run_status(RUN))
     end)
   end)
 end)

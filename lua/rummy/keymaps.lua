@@ -28,7 +28,7 @@ M.setup = function()
   -- Run Management
   map_if_empty("n", "<leader>ar", ":RummyRuns<CR>", "Rummy: Switch Run")
   vim.keymap.set("n", "<leader>aR", function()
-    local run = require("rummy.client").get_current_run() or ""
+    local run = require("rummy.run_tab").current_alias() or require("rummy.client").get_current_run() or ""
     vim.api.nvim_feedkeys(":RummyRename " .. run, "n", false)
   end, { desc = "Rummy: Rename Run", silent = false })
   map_if_empty("n", "<leader>as", ":RummySkill<CR>", "Rummy: Toggle Skills")

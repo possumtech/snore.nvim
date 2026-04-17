@@ -14,7 +14,6 @@ describe("live e2e", function()
 
     -- Reset run state between tests
     client.set_current_run(nil)
-    client.reset_run_stats()
     require("rummy.run_tab").close_all()
 
     originals.ui_select = vim.ui.select
@@ -117,7 +116,6 @@ describe("live e2e", function()
   it("reconnects after connection drop", function()
     client.stop()
     client.set_current_run(nil)
-    client.reset_run_stats()
     vim.wait(500, function() return false end)
 
     vim.cmd("RummyPing")

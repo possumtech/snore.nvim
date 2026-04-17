@@ -1,12 +1,10 @@
 local M = {}
 
 local status_icons = {
-  -- Progress statuses (from run/progress events)
   thinking = "◌",
   processing = "◉",
   retrying = "↻",
   disconnected = "✗",
-  -- HTTP status codes (from run status)
   [100] = "◌",  -- queued
   [102] = "◉",  -- running
   [200] = "✓",  -- completed
@@ -43,50 +41,38 @@ M.setup_highlights = function()
   hl("RummyStatus_Yolo", { fg = "#ffaa00", bold = true })
 end
 
--- Returns the highlight group name for the current buffer's file visibility.
 M.file_hl = function()
   local vis = require("rummy.hud").get_buffer_visibility()
   return visibility_hls[vis] or "RummyStatus_Default"
 end
 
--- Returns a plain string for statusline rendering (no %# highlights).
--- Statusline plugins (lualine, etc.) call this and apply their own highlighting.
 M.text = function()
-  local client = require("rummy.client")
+  local state = require("rummy.state")
+  local run = require("rummy.run_tab").current_alias() or state.get_current_run()
+  if not run then return "" end
+
   local parts = {}
 
-  -- Persona:Alias
-  local persona = client.get_persona_name()
-  local alias = client.get_model_display()
-
-  if not client.get_current_run() then
-    cached_text = ""
-    return ""
-  end
-
+  local persona = state.get_persona_name()
+  local alias = state.get_model_display(run)
   local identity = "⚡"
   if persona then identity = identity .. persona .. ":" end
   identity = identity .. alias
   table.insert(parts, identity)
 
-  -- [Turn] Icon
-  local turn = client.get_run_turn()
-  local status = client.get_run_status()
+  local turn = state.get_run_turn(run)
+  local status = state.get_run_status(run)
   table.insert(parts, "[" .. tostring(turn or 0) .. "]" .. (status_icons[status] or ""))
 
-  -- Tokens
-  local tokens_in, tokens_out = client.get_run_tokens()
+  local tokens_in, tokens_out = state.get_run_tokens(run)
   table.insert(parts, "↑" .. format_tokens(tokens_in) .. " ↓" .. format_tokens(tokens_out))
 
-  -- Cost
-  local cost = client.get_run_cost()
+  local cost = state.get_run_cost(run)
   table.insert(parts, "$" .. string.format("%.4f", cost or 0))
 
-
-  -- Context usage (per-turn tokens vs context window)
-  local ctx_max = client.get_context_max()
-  local ctx_eff = client.get_context_effective() or ctx_max
-  local ctx_used = client.get_turn_tokens() or 0
+  local ctx_max = state.get_context_max(run)
+  local ctx_eff = state.get_context_effective(run) or ctx_max
+  local ctx_used = state.get_turn_tokens(run) or 0
   if ctx_eff and ctx_eff > 0 then
     local pct = math.floor(ctx_used / ctx_eff * 100 + 0.5)
     table.insert(parts, "⊞[" .. pct .. "% of " .. format_tokens(ctx_eff) .. "]")
@@ -94,7 +80,6 @@ M.text = function()
     table.insert(parts, "⊞[0%]")
   end
 
-  -- Yolo
   if require("rummy.diff").is_yolo() then
     table.insert(parts, "󰈻")
   end
@@ -102,7 +87,6 @@ M.text = function()
   return table.concat(parts, "  ")
 end
 
--- For native statusline: returns text wrapped in file-visibility highlight
 M.native = function()
   local content = M.text()
   if content == "" then return "" end
@@ -110,7 +94,6 @@ M.native = function()
   return "%#" .. hl .. "# " .. content:gsub("%%", "%%%%") .. " %*"
 end
 
--- For native statusline usage: returns a %{} expression string
 M.expr = function()
   return "%{%v:lua.require('rummy.statusline').native()%}"
 end

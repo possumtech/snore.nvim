@@ -1,6 +1,5 @@
 -- Response and notification routing.
--- Updates state, triggers UI/HUD side effects.
--- Aligned with CLIENT.md v2 interface.
+-- Updates per-run state, triggers UI/HUD side effects.
 
 local M = {}
 local state = require("rummy.state")
@@ -35,20 +34,21 @@ M.handle_response = function(req_meta, result)
   elseif method == "GETRUN" then
     vim.schedule(function()
       if type(result) ~= "table" then return end
-      if result.run then state.set_current_run(result.run) end
-      if result.model then state.set_run_model(result.model) end
-      if result.status then state.set_run_status(result.status) end
-      if result.turn then state.set_run_turn(result.turn) end
+      local run = result.run
+      if run then state.set_current_run(run) end
+      if result.model then state.set_run_model(run, result.model) end
+      if result.status then state.set_run_status(run, result.status) end
+      if result.turn then state.set_run_turn(run, result.turn) end
       redraw_statusline()
       local run_tab = require("rummy.run_tab")
-      run_tab.open(result.run, result.model)
-      run_tab.append_history(result.run, (result.context or {}).history, result.last_summary)
+      run_tab.open(run, result.model)
+      run_tab.append_history(run, (result.context or {}).history, result.last_summary)
     end)
   elseif method == "RUN/RENAME" then
     vim.schedule(function()
       if result.run then
         local old = state.get_current_run()
-        state.set_current_run(result.run)
+        state.rename_run(old, result.run)
         require("rummy.run_tab").rename(old, result.run)
         require("rummy.client").notify("Renamed to '" .. result.run .. "'")
         redraw_statusline()
@@ -84,21 +84,20 @@ M.handle_response = function(req_meta, result)
     -- fire-and-forget confirmations
   elseif result.status then
     log("STATUS: " .. tostring(result.status))
+    local run = result.run or state.get_current_run()
     if type(result.status) == "number" then
-      state.set_run_status(result.status)
-      if result.run then state.set_current_run(result.run) end
-      if result.turn then state.set_run_turn(result.turn) end
+      state.set_run_status(run, result.status)
+      if result.turn then state.set_run_turn(run, result.turn) end
       vim.schedule(function()
         redraw_statusline()
         local run_tab = require("rummy.run_tab")
-        local run = state.get_current_run()
         if result.status >= 400 and run then
           local turn_id = result.turn or result.sequence
           local msg = string.format("Error %d (Turn %s)", result.status, tostring(turn_id))
           run_tab.append_history(run, {
             { scheme = "error", path = "error://" .. tostring(result.status), status = result.status, body = msg, turn = turn_id },
           })
-          vim.notify(state.get_model_display() .. ": " .. msg, vim.log.levels.ERROR)
+          vim.notify(state.get_model_display(run) .. ": " .. msg, vim.log.levels.ERROR)
         end
         run_tab.update_status(run, result.status, result.turn)
         if type(result.status) == "number" and result.status >= 200 then
@@ -112,56 +111,51 @@ end
 -- ── Notification handlers ───────────────────────────────────────────
 
 M.handle_run_state = function(params)
-  if params.run then
-    if params.run ~= state.get_current_run() then state.reset_run_stats() end
-    state.set_current_run(params.run)
-  end
+  local run = params.run
 
-  if params.turn ~= nil then state.set_run_turn(params.turn) end
-  -- Don't overwrite a terminal status (200, 499, 500) with a mid-turn status (102)
+  if params.turn ~= nil then state.set_run_turn(run, params.turn) end
   if params.status ~= nil then
-    local current = state.get_run_status()
+    local current = state.get_run_status(run)
     if not (type(current) == "number" and current >= 200 and type(params.status) == "number" and params.status < 200) then
-      state.set_run_status(params.status)
+      state.set_run_status(run, params.status)
     end
   end
 
   if params.summary and params.summary ~= "" then
-    state.set_run_status_text(params.summary)
+    state.set_run_status_text(run, params.summary)
   end
 
   local tel = params.telemetry or {}
   if tel.prompt_tokens ~= nil then
-    state.set_run_tokens(tel.prompt_tokens, tel.completion_tokens or 0)
+    state.set_run_tokens(run, tel.prompt_tokens, tel.completion_tokens or 0)
   end
   if tel.context_tokens ~= nil then
-    state.set_turn_tokens(tel.context_tokens)
+    state.set_turn_tokens(run, tel.context_tokens)
   end
-  if tel.cost ~= nil then state.set_run_cost(tel.cost) end
+  if tel.cost ~= nil then state.set_run_cost(run, tel.cost) end
   if tel.modelAlias and tel.modelAlias ~= "" then
-    state.set_model_display(tel.modelAlias)
-    state.set_run_model(tel.modelAlias)
+    state.set_model_display(run, tel.modelAlias)
+    state.set_run_model(run, tel.modelAlias)
   end
   if tel.context_size ~= nil then
-    state.set_context_max(tel.context_size)
-    if not state.get_context_effective() then state.set_context_effective(tel.context_size) end
+    state.set_context_max(run, tel.context_size)
+    if not state.get_context_effective(run) then state.set_context_effective(run, tel.context_size) end
   end
 
   local run_tab = require("rummy.run_tab")
-  run_tab.append_history(params.run, params.history, params.summary)
+  run_tab.append_history(run, params.history, params.summary)
   if type(params.status) == "number" and params.status >= 200 then
-    run_tab.close_document(params.run)
+    run_tab.close_document(run)
   end
   local hud = require("rummy.hud")
   hud.clear_all_virtual_text()
   redraw_statusline()
 
-  if state.get_run_status_text() then
-    hud.show("✓ " .. state.get_run_status_text())
-    safe_echo(state.get_model_display() .. ": " .. state.get_run_status_text())
+  if state.get_run_status_text(run) then
+    hud.show("✓ " .. state.get_run_status_text(run))
+    safe_echo(state.get_model_display(run) .. ": " .. state.get_run_status_text(run))
   end
 
-  -- Toast update entries (body replaces value in v2)
   local history = params.history or {}
   for _, item in ipairs(history) do
     if type(item) == "table" then
@@ -172,34 +166,31 @@ M.handle_run_state = function(params)
       end
     end
   end
-
 end
 
 M.handle_run_progress = function(params)
-  if params.run then
-    if params.run ~= state.get_current_run() then state.reset_run_stats() end
-    state.set_current_run(params.run)
-  end
+  local run = params.run
+
   local model_info = (type(params.model) == "table") and params.model or {}
   local display = model_info.alias or model_info.actual
   if display and display ~= "" then
-    state.set_model_display(tostring(display))
+    state.set_model_display(run, tostring(display))
   end
   local status = params.status or "thinking"
   local seq = params.turn ~= nil and params.turn or params.sequence
-  state.set_run_status(status)
-  if seq ~= nil then state.set_run_turn(seq) end
+  state.set_run_status(run, status)
+  if seq ~= nil then state.set_run_turn(run, seq) end
 
   if status == "thinking" and seq == 0 then
-    state.set_run_status_text(nil)
+    state.set_run_status_text(run, nil)
   end
 
-  local msg = state.get_model_display()
+  local msg = state.get_model_display(run)
   if seq then msg = msg .. " [" .. tostring(seq) .. "]" end
   if status == "retrying" then
     msg = msg .. ": Retrying (protocol violation)…"
-  elseif state.get_run_status_text() then
-    msg = msg .. ": " .. state.get_run_status_text()
+  elseif state.get_run_status_text(run) then
+    msg = msg .. ": " .. state.get_run_status_text(run)
   else
     msg = msg .. ": …"
   end
@@ -209,7 +200,7 @@ M.handle_run_progress = function(params)
 
     local hud = require("rummy.hud")
     local status_icon = ({ thinking = "◌", processing = "◉", retrying = "↻" })[status] or ""
-    local vtext = status_icon .. " " .. state.get_model_display()
+    local vtext = status_icon .. " " .. state.get_model_display(run)
     if seq then vtext = vtext .. " [" .. tostring(seq) .. "]" end
     for _, buf in ipairs(vim.api.nvim_list_bufs()) do
       if vim.api.nvim_buf_is_loaded(buf) and state.is_project_file(vim.api.nvim_buf_get_name(buf)) then
@@ -217,7 +208,7 @@ M.handle_run_progress = function(params)
       end
     end
 
-    require("rummy.run_tab").update_status(params.run, status, seq)
+    require("rummy.run_tab").update_status(run, status, seq)
   end)
 end
 
@@ -227,9 +218,12 @@ M.handle_error = function(payload)
     if tostring(payload.error.message):match("Connection") then
       require("rummy.transport").reset_connection()
     end
-    state.set_run_status(500)
-    state.set_run_status_text(tostring(payload.error.message))
-    local msg = state.get_model_display() .. " Error: " .. state.get_run_status_text()
+    local run = state.get_current_run()
+    if run then
+      state.set_run_status(run, 500)
+      state.set_run_status_text(run, tostring(payload.error.message))
+    end
+    local msg = state.get_model_display(run) .. " Error: " .. tostring(payload.error.message)
     require("rummy.hud").show("✗ " .. msg)
     safe_echo(msg, "ErrorMsg")
     redraw_statusline()
@@ -238,11 +232,9 @@ end
 
 M.handle_run_proposal = function(params)
   local run = params.run
-  if run then state.set_current_run(run) end
 
   local proposed = params.proposed or {}
   for _, item in ipairs(proposed) do
-    -- Server may send attributes as JSON string — parse it
     if type(item.attributes) == "string" then
       local ok, parsed = pcall(vim.json.decode, item.attributes)
       if ok then item.attributes = parsed end
@@ -252,7 +244,7 @@ M.handle_run_proposal = function(params)
 
   if #proposed > 0 then
     vim.schedule(function()
-      vim.notify(string.format("%s: %d proposal(s) to resolve", state.get_model_display(), #proposed), vim.log.levels.INFO)
+      vim.notify(string.format("%s: %d proposal(s) to resolve", state.get_model_display(run), #proposed), vim.log.levels.INFO)
       redraw_statusline()
     end)
   end
@@ -267,7 +259,7 @@ M.handle_notification = function(payload)
   if method == "run/state" then M.handle_run_state(params)
   elseif method == "run/progress" then M.handle_run_progress(params)
   elseif method == "run/proposal" then M.handle_run_proposal(params)
-  elseif method == "ui/render" then require("rummy.ui").render(params.text, params.append)
+  elseif method == "ui/render" then log("ui/render: " .. tostring(params.text))
   elseif method == "ui/notify" then vim.notify(state.get_model_display() .. ": " .. tostring(params.text), params.level)
   end
 end

@@ -1,5 +1,9 @@
 local M = {}
 
+local function active_run()
+  return require("rummy.run_tab").current_alias() or require("rummy.client").get_current_run()
+end
+
 local function wrap_with_selection(prompt, opts)
   local mode = vim.fn.mode()
   local selection = nil
@@ -28,12 +32,12 @@ local function build_request_params(opts)
     params.noRepo = true
   end
 
-  local run = client.get_current_run()
+  local run = active_run()
   if run then params.run = run end
 
   if opts.fork then params.fork = true end
 
-  local model = client.consume_selected_model() or client.get_run_model()
+  local model = client.consume_selected_model() or client.get_run_model(run)
   params.model = model
 
   return params
@@ -46,14 +50,14 @@ local function resolve_run_then(callback)
   -- If on a run tab, use that run
   local tab_alias = run_tab.current_alias()
   if tab_alias then
-    callback(tab_alias, client.get_run_model())
+    callback(tab_alias, client.get_run_model(tab_alias))
     return
   end
 
   -- If there's a current run with a model, use it
   local current = client.get_current_run()
-  if current and client.get_run_model() then
-    callback(current, client.get_run_model())
+  if current and client.get_run_model(current) then
+    callback(current, client.get_run_model(current))
     return
   end
 
@@ -77,10 +81,10 @@ local function resolve_run_then(callback)
         local alias = run_map[choice]
         client.set_current_run(alias)
         client.send("getRun", { run = alias }, false, function(result)
-          if result.model then client.set_run_model(result.model) end
+          if result.model then client.set_run_model(alias, result.model) end
           run_tab.open(alias, result.model)
           run_tab.append_history(alias, (result.context or {}).history, result.last_summary)
-          callback(alias, result.model or client.get_run_model())
+          callback(alias, result.model or client.get_run_model(alias))
         end)
       end
     end)
@@ -124,24 +128,25 @@ M.pick_model_then = function(callback, force_new)
   end
   vim.ui.select(options, { prompt = "Select Model:" }, function(choice)
     if not choice then return end
-    local alias = alias_map[choice]
-    client.set_selected_model(alias)
-    client.set_run_model(alias)
+    local model_alias = alias_map[choice]
+    client.set_selected_model(model_alias)
 
-    local run = client.get_current_run()
+    local run = active_run()
+    if run then client.set_run_model(run, model_alias) end
     if run and not force_new then
       -- Hot-swap model on existing run
-      client.send("run/config", { run = run, model = alias })
-      callback(alias)
+      client.send("run/config", { run = run, model = model_alias })
+      callback(model_alias)
     else
       -- Create a new run, then fire callback
-      client.send("startRun", { model = alias }, false, function(result)
+      client.send("startRun", { model = model_alias }, false, function(result)
         if result.run then
           client.set_current_run(result.run)
-          require("rummy.run_tab").open(result.run, alias)
+          client.set_run_model(result.run, model_alias)
+          require("rummy.run_tab").open(result.run, model_alias)
           vim.cmd("redrawstatus")
         end
-        callback(alias)
+        callback(model_alias)
       end)
     end
   end)
@@ -275,7 +280,7 @@ M.setup = function()
           local alias = run_map[choice]
           client.set_current_run(alias)
           client.send("getRun", { run = alias }, false, function(result)
-            if result.model then client.set_run_model(result.model) end
+            if result.model then client.set_run_model(alias, result.model) end
             run_tab.open(alias, result.model)
             run_tab.append_history(alias, (result.context or {}).history, result.last_summary)
           end)
@@ -286,7 +291,7 @@ M.setup = function()
 
   vim.api.nvim_create_user_command("RummyRename", function(opts)
     local client = require("rummy.client")
-    local run = client.get_current_run()
+    local run = active_run()
     if not run then
       client.notify("No active run to rename", vim.log.levels.WARN)
       return
@@ -327,7 +332,7 @@ M.setup = function()
         local packet = string.format('<selection command="%s" type="output">\n%s\n</selection>%s', M._test_command, output, input)
         client.send("act", {
           prompt = packet,
-          run = client.get_current_run(),
+          run = active_run(),
         })
       end
     end)
@@ -345,7 +350,7 @@ M.setup = function()
     local packet = string.format('<selection command="%s" type="output">\n%s\n</selection>', M._test_command, output)
     client.send("act", {
       prompt = packet,
-      run = client.get_current_run(),
+      run = active_run(),
     })
     require("rummy.client").notify("Test results sent to " .. client.get_model_display(), vim.log.levels.INFO)
   end, {})
@@ -362,9 +367,9 @@ M.setup = function()
   vim.api.nvim_create_user_command("RummyModel", function(opts)
     local client = require("rummy.client")
     if opts.args ~= "" then
+      local run = active_run()
       client.set_selected_model(opts.args)
-      client.set_run_model(opts.args)
-      local run = client.get_current_run()
+      if run then client.set_run_model(run, opts.args) end
       if run then
         client.send("run/config", { run = run, model = opts.args })
       else
@@ -407,7 +412,7 @@ M.setup = function()
     else
       -- Not on a run tab — remember where we are, then focus the run tab
       return_tabpage = vim.api.nvim_get_current_tabpage()
-      local run = require("rummy.client").get_current_run()
+      local run = active_run()
       if run and run_tab.has_tab(run) then
         run_tab.focus(run)
       elseif run then
@@ -444,7 +449,7 @@ M.setup = function()
 
   vim.api.nvim_create_user_command("RummyPersona", function()
     local client = require("rummy.client")
-    local run = client.get_current_run()
+    local run = active_run()
     if not run then client.notify("No active run", vim.log.levels.WARN); return end
 
     client.send("listPersonas", {}, false, function(available)
@@ -467,7 +472,7 @@ M.setup = function()
 
   vim.api.nvim_create_user_command("RummySkill", function(opts)
     local client = require("rummy.client")
-    local run = client.get_current_run()
+    local run = active_run()
     if not run then client.notify("No active run", vim.log.levels.WARN); return end
 
     -- Direct add/remove by name
@@ -521,7 +526,7 @@ M.setup = function()
   -- Session Management (client-side only — no phantom RPCs)
   vim.api.nvim_create_user_command("RummyStop", function()
     local client = require("rummy.client")
-    local run = client.get_current_run()
+    local run = active_run()
     if run then
       client.send("run/abort", { run = run })
     end
@@ -533,7 +538,7 @@ M.setup = function()
 
   vim.api.nvim_create_user_command("RummyClear", function()
     local client = require("rummy.client")
-    local run = client.get_current_run()
+    local run = active_run()
     if run then
       client.send("run/abort", { run = run })
     end
@@ -542,14 +547,13 @@ M.setup = function()
     require("rummy.stream").abort_all()
     if run then require("rummy.run_tab").close(run) end
     client.set_current_run(nil)
-    client.reset_run_stats()
     client.notify("Run cleared", vim.log.levels.INFO)
   end, {})
 
   -- Arrow controls: temperature via getRun + run/config
   vim.api.nvim_create_user_command("RummyTempUp", function()
     local client = require("rummy.client")
-    local run = client.get_current_run()
+    local run = active_run()
     if not run then client.notify("No active run", vim.log.levels.WARN); return end
     client.send("getRun", { run = run }, false, function(result)
       local cur = result.temperature or 0.7
@@ -561,7 +565,7 @@ M.setup = function()
 
   vim.api.nvim_create_user_command("RummyTempDown", function()
     local client = require("rummy.client")
-    local run = client.get_current_run()
+    local run = active_run()
     if not run then client.notify("No active run", vim.log.levels.WARN); return end
     client.send("getRun", { run = run }, false, function(result)
       local cur = result.temperature or 0.7
@@ -572,17 +576,17 @@ M.setup = function()
   end, {})
 
   vim.api.nvim_create_user_command("RummyContextUp", function()
-    require("rummy.client").context_up()
+    require("rummy.client").context_up(active_run())
   end, {})
 
   vim.api.nvim_create_user_command("RummyContextDown", function()
-    require("rummy.client").context_down()
+    require("rummy.client").context_down(active_run())
   end, {})
 
   -- Context management via Pattern-based Actions
   vim.api.nvim_create_user_command("RummyActive", function(opts)
     local client = require("rummy.client")
-    local run = client.get_current_run()
+    local run = active_run()
     if not run then client.notify("No active run", vim.log.levels.WARN); return end
     local hud = require("rummy.hud")
     local pattern = opts.args ~= "" and opts.args or client.get_relative_path(vim.api.nvim_buf_get_name(0))
@@ -593,7 +597,7 @@ M.setup = function()
 
   vim.api.nvim_create_user_command("RummyReadOnly", function(opts)
     local client = require("rummy.client")
-    local run = client.get_current_run()
+    local run = active_run()
     if not run then client.notify("No active run", vim.log.levels.WARN); return end
     local hud = require("rummy.hud")
     local pattern = opts.args ~= "" and opts.args or client.get_relative_path(vim.api.nvim_buf_get_name(0))
@@ -604,7 +608,7 @@ M.setup = function()
 
   vim.api.nvim_create_user_command("RummyIgnore", function(opts)
     local client = require("rummy.client")
-    local run = client.get_current_run()
+    local run = active_run()
     if not run then client.notify("No active run", vim.log.levels.WARN); return end
     local hud = require("rummy.hud")
     local pattern = opts.args ~= "" and opts.args or client.get_relative_path(vim.api.nvim_buf_get_name(0))
@@ -634,7 +638,7 @@ M.setup = function()
     if args:sub(1, 3) == "..." then
       local message = args:sub(4):gsub("^%s+", "")
       local client = require("rummy.client")
-      local run = client.get_current_run()
+      local run = active_run()
       if not run then
         client.notify("No active run", vim.log.levels.WARN)
         return
