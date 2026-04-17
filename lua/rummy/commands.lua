@@ -253,7 +253,35 @@ M.setup = function()
   end, { nargs = "*", range = true })
 
   vim.api.nvim_create_user_command("RummyRuns", function()
-    resolve_run_then(function() end)
+    local client = require("rummy.client")
+    local run_tab = require("rummy.run_tab")
+
+    client.send("getRuns", {}, false, function(runs)
+      local items = { "New Run" }
+      local run_map = {}
+      for _, r in ipairs(runs or {}) do
+        local label = r.run .. " [" .. tostring(r.turn or 0) .. "] " .. (r.summary or ""):sub(1, 40)
+        table.insert(items, label)
+        run_map[label] = r.run
+      end
+
+      vim.ui.select(items, { prompt = "Select Run:" }, function(choice)
+        if not choice then return end
+        if choice == "New Run" then
+          M.pick_model_then(function(model)
+            run_tab.open(client.get_current_run(), model)
+          end, true)
+        else
+          local alias = run_map[choice]
+          client.set_current_run(alias)
+          client.send("getRun", { run = alias }, false, function(result)
+            if result.model then client.set_run_model(result.model) end
+            run_tab.open(alias, result.model)
+            run_tab.append_history(alias, (result.context or {}).history, result.last_summary)
+          end)
+        end
+      end)
+    end)
   end, {})
 
   vim.api.nvim_create_user_command("RummyRename", function(opts)
