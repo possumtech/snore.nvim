@@ -14,15 +14,20 @@ describe("live e2e", function()
 
     -- Reset run state between tests
     client.set_current_run(nil)
+    vim.b.rummy_run = nil
     require("rummy.run_tab").close_all()
 
     originals.ui_select = vim.ui.select
     vim.ui.select = function(items, opts, on_choice)
+      -- Prefer fast models for e2e
       for _, item in ipairs(items) do
-        if not tostring(item):match("^Other") then
-          on_choice(item)
-          return
-        end
+        if tostring(item):match("gfast") then on_choice(item); return end
+      end
+      for _, item in ipairs(items) do
+        if tostring(item):match("grok") then on_choice(item); return end
+      end
+      for _, item in ipairs(items) do
+        if not tostring(item):match("^Other") then on_choice(item); return end
       end
       on_choice(items[1])
     end
@@ -39,57 +44,75 @@ describe("live e2e", function()
     originals = {}
   end)
 
+  local function wait_for_run(timeout_ms)
+    timeout_ms = timeout_ms or 10000
+    vim.wait(timeout_ms, function()
+      return (client.get_current_run() or vim.b.rummy_run) ~= nil
+    end, 100)
+    return client.get_current_run() or vim.b.rummy_run
+  end
+
   local function wait_for_status(target, timeout_ms)
     timeout_ms = timeout_ms or 30000
+    local state = require("rummy.state")
     return vim.wait(timeout_ms, function()
-      return client.get_current_run() and client.get_run_status() == target
+      local run = client.get_current_run() or vim.b.rummy_run
+      if not run then return false end
+      return state.get_run_status(run) == target
     end, 200)
   end
 
   it("ask: simple question completes with tokens", function()
     vim.cmd("RummyAsk! What is 2+2? One word answer.")
-    local ok = wait_for_status(200, 30000)
+    local run = wait_for_run()
+    assert.is_not_nil(run, "Run should be created")
 
-    assert.is_true(ok, "Run did not complete (status: " .. tostring(client.get_run_status()) .. ")")
-    assert.is_not_nil(client.get_current_run())
+    local state = require("rummy.state")
+    local ok = wait_for_status(200, 30000)
+    assert.is_true(ok, "Run did not complete (status: " .. tostring(state.get_run_status(run)) .. ")")
 
     -- Wait for final telemetry notification to be processed
     vim.wait(2000, function()
-      local t_in = client.get_run_tokens()
+      local t_in = state.get_run_tokens(run)
       return t_in > 0
     end, 100)
 
-    local tokens_in, tokens_out = client.get_run_tokens()
+    local tokens_in, tokens_out = state.get_run_tokens(run)
     assert.is_true(tokens_in > 0, "Should have prompt tokens")
     assert.is_true(tokens_out > 0, "Should have completion tokens")
   end)
 
   it("ask: noRepo mode works", function()
     vim.cmd("RummyAskDumb What color is the sky? One word.")
-    local ok = wait_for_status(200, 30000)
+    local run = wait_for_run()
+    assert.is_not_nil(run, "Run should be created")
 
+    local ok = wait_for_status(200, 60000)
     assert.is_true(ok, "Run did not complete")
-    assert.is_not_nil(client.get_current_run())
   end)
 
   it("model display updates from server", function()
     vim.cmd("RummyAskDumb Say hello")
+    local run = wait_for_run()
     wait_for_status(200, 60000)
 
-    local display = client.get_model_display()
+    local state = require("rummy.state")
+    local display = state.get_model_display(run)
     assert.is_not_nil(display)
     assert.are_not.equals("Rummy", display)
   end)
 
   it("waterfall renders run history", function()
     vim.cmd("RummyAsk! What is 2+2? One word.")
+    local run = wait_for_run()
+    assert.is_not_nil(run, "Run should be created")
     local ok = wait_for_status(200, 60000)
     assert.is_true(ok, "Run should complete")
 
     local run_tab = require("rummy.run_tab")
-    local run = client.get_current_run()
-    assert.is_not_nil(run)
-    assert.is_true(run_tab.has_tab(run), "Run tab should exist")
+    -- Tab may be created async by startRun callback — wait for it
+    vim.wait(5000, function() return run_tab.has_tab(run) end, 100)
+    assert.is_true(run_tab.has_tab(run), "Run tab should exist for " .. tostring(run))
 
     local buf = run_tab.get_waterfall_buf(run)
     assert.is_not_nil(buf, "Waterfall buffer should exist")

@@ -320,7 +320,6 @@ describe("notification dispatch chain", function()
       assert.are.equals("model-a", state.get_model_display("run-a"))
       assert.are.equals("model-b", state.get_model_display("run-b"))
     end)
-  end)
 
     it("terminal status (>=200) not overwritten by mid-turn status", function()
       dispatch({

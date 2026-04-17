@@ -25,11 +25,15 @@ describe("scenarios", function()
     originals.ui_select = vim.ui.select
     vim.ui.select = function(items, opts, on_choice)
       select_called = true
+      -- Prefer fast models for e2e
       for _, item in ipairs(items) do
-        if not tostring(item):match("^Other") then
-          on_choice(item)
-          return
-        end
+        if tostring(item):match("gfast") then on_choice(item); return end
+      end
+      for _, item in ipairs(items) do
+        if tostring(item):match("grok") then on_choice(item); return end
+      end
+      for _, item in ipairs(items) do
+        if not tostring(item):match("^Other") then on_choice(item); return end
       end
       on_choice(items[1])
     end
