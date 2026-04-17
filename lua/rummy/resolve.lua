@@ -41,10 +41,11 @@ end
 -- ── Tool handlers ───────────────────────────────────────────────────
 
 local function handle_write(run, path, meta)
+  local file = meta.file or meta.target or path:match("^%w+://(.+)$") or ""
   require("rummy.diff").push({
     key = path,
     tool = meta._tool,
-    file = meta.file or "",
+    file = file,
     patch = meta.patch,
     run = run,
   })

@@ -229,7 +229,15 @@ M.push = function(params)
 end
 
 local function write_finding(finding, source_buf)
+  if not finding.file or finding.file == "" then
+    require("rummy.client").notify("Cannot write: no file path in finding", vim.log.levels.ERROR)
+    return
+  end
   local abs_path = vim.fn.fnamemodify(finding.file, ":p")
+  if vim.fn.isdirectory(abs_path) == 1 then
+    require("rummy.client").notify("Cannot write: path is a directory: " .. finding.file, vim.log.levels.ERROR)
+    return
+  end
   vim.fn.mkdir(vim.fn.fnamemodify(abs_path, ":h"), "p")
   local lines = vim.api.nvim_buf_get_lines(source_buf, 0, -1, false)
   vim.fn.writefile(lines, abs_path)

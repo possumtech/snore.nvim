@@ -333,6 +333,23 @@ M.append_history = function(alias, history, summary)
   if should_scroll then scroll_to_bottom(tab) end
 end
 
+M.close_document = function(alias)
+  local tab = tabs[alias]
+  if not tab or not vim.api.nvim_buf_is_valid(tab.waterfall_buf) then return end
+  if tab.closed then return end
+
+  local closing = {}
+  if tab.current_turn then table.insert(closing, "    </turn>") end
+  table.insert(closing, "</run>")
+  tab.closed = true
+
+  vim.api.nvim_set_option_value("modifiable", true, { buf = tab.waterfall_buf })
+  vim.api.nvim_buf_set_lines(tab.waterfall_buf, -1, -1, false, closing)
+  vim.api.nvim_set_option_value("modifiable", false, { buf = tab.waterfall_buf })
+
+  refresh_run_tag(tab, alias)
+end
+
 M.update_status = function(alias, status, turn)
   local tab = tabs[alias]
   if not tab or not vim.api.nvim_tabpage_is_valid(tab.tabpage) then return end

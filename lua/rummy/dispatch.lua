@@ -101,6 +101,9 @@ M.handle_response = function(req_meta, result)
           vim.notify(state.get_model_display() .. ": " .. msg, vim.log.levels.ERROR)
         end
         run_tab.update_status(run, result.status, result.turn)
+        if type(result.status) == "number" and result.status >= 200 then
+          run_tab.close_document(run)
+        end
       end)
     end
   end
@@ -144,7 +147,11 @@ M.handle_run_state = function(params)
     if not state.get_context_effective() then state.set_context_effective(tel.context_size) end
   end
 
-  require("rummy.run_tab").append_history(params.run, params.history, params.summary)
+  local run_tab = require("rummy.run_tab")
+  run_tab.append_history(params.run, params.history, params.summary)
+  if type(params.status) == "number" and params.status >= 200 then
+    run_tab.close_document(params.run)
+  end
   local hud = require("rummy.hud")
   hud.clear_all_virtual_text()
   redraw_statusline()
