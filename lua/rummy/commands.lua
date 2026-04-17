@@ -1,7 +1,7 @@
 local M = {}
 
 local function active_run()
-  return require("rummy.run_tab").current_alias() or require("rummy.client").get_current_run()
+  return require("rummy.run_tab").current_alias() or vim.b.rummy_run or require("rummy.client").get_current_run()
 end
 
 local function wrap_with_selection(prompt, opts)
@@ -43,9 +43,16 @@ local function build_request_params(opts)
   return params
 end
 
+local function associate_buffer(bufnr, alias)
+  if bufnr and vim.api.nvim_buf_is_valid(bufnr) then
+    vim.b[bufnr].rummy_run = alias
+  end
+end
+
 local function resolve_run_then(callback)
   local client = require("rummy.client")
   local run_tab = require("rummy.run_tab")
+  local origin_buf = vim.api.nvim_get_current_buf()
 
   -- If on a run tab, use that run
   local tab_alias = run_tab.current_alias()
@@ -54,9 +61,17 @@ local function resolve_run_then(callback)
     return
   end
 
+  -- If buffer already has a run, use it
+  local buf_run = vim.b.rummy_run
+  if buf_run and client.get_run_model(buf_run) then
+    callback(buf_run, client.get_run_model(buf_run))
+    return
+  end
+
   -- If there's a current run with a model, use it
   local current = client.get_current_run()
   if current and client.get_run_model(current) then
+    associate_buffer(origin_buf, current)
     callback(current, client.get_run_model(current))
     return
   end
@@ -75,11 +90,14 @@ local function resolve_run_then(callback)
       if not choice then return end
       if choice == "New Run" then
         M.pick_model_then(function(model)
-          callback(client.get_current_run(), model)
+          local run = client.get_current_run()
+          associate_buffer(origin_buf, run)
+          callback(run, model)
         end, true)
       else
         local alias = run_map[choice]
         client.set_current_run(alias)
+        associate_buffer(origin_buf, alias)
         client.send("getRun", { run = alias }, false, function(result)
           if result.model then client.set_run_model(alias, result.model) end
           run_tab.open(alias, result.model)
@@ -260,6 +278,7 @@ M.setup = function()
   vim.api.nvim_create_user_command("RummyRuns", function()
     local client = require("rummy.client")
     local run_tab = require("rummy.run_tab")
+    local origin_buf = vim.api.nvim_get_current_buf()
 
     client.send("getRuns", {}, false, function(runs)
       local items = { "New Run" }
@@ -274,11 +293,14 @@ M.setup = function()
         if not choice then return end
         if choice == "New Run" then
           M.pick_model_then(function(model)
-            run_tab.open(client.get_current_run(), model)
+            local run = client.get_current_run()
+            associate_buffer(origin_buf, run)
+            run_tab.open(run, model)
           end, true)
         else
           local alias = run_map[choice]
           client.set_current_run(alias)
+          associate_buffer(origin_buf, alias)
           client.send("getRun", { run = alias }, false, function(result)
             if result.model then client.set_run_model(alias, result.model) end
             run_tab.open(alias, result.model)

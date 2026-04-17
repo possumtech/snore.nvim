@@ -8,14 +8,15 @@ Neovim client for [Rummy](https://github.com/possumtech/rummy), an AI agent serv
 ## Features
 
 - **Three interaction modes** — Ask (`?`), Act (`:`), Run (`!`) with visual selection
-- **Native vimdiff resolution** — proposed edits in a dedicated diff tab with accept/reject/accept-edits
-- **Multi-run sessions** — fork, rename, switch between server-managed runs
+- **Run tabs** — each run gets a tab with an XML waterfall log and chat input
+- **Native vimdiff resolution** — proposed edits in a split with accept/reject/accept-edits
+- **Multi-run sessions** — multiple concurrent runs, buffers track their associated run
+- **Streaming shell output** — sh/env commands stream within the run tab
 - **Model picker creates runs** — select a model and the run exists immediately, no limbo
 - **Yolo mode** — auto-accept all proposed changes and commands
-- **Real-time statusline** — ⚡model [turn]✓ ↓tokens ↑tokens $cost ⊞[context%]
+- **Real-time statusline** — shows the current buffer's run: model, turn, tokens, cost, context
 - **Server-managed personas and skills** — toggle from picker, server loads the files
 - **File visibility controls** — active, read-only, ignored with sign column indicators
-- **Foldable history modal** — box-drawing fold markers, auto-scrolls to latest
 
 ## Requirements
 
@@ -67,10 +68,10 @@ Neovim client for [Rummy](https://github.com/possumtech/rummy), an AI agent serv
 :AI? What does this function do?       " Ask a question
 :AI: Fix the null check in parse()     " Request an edit
 :AI! make test                         " Run and analyze output
-<leader>aa                             " Toggle history modal
+<leader>ar                             " Pick/switch run
 ```
 
-On your first prompt, you'll pick a model. This creates a run and the statusline lights up immediately.
+On your first prompt, you'll pick a model. This creates a run, opens a run tab, and associates the buffer with that run.
 
 ## Usage
 
@@ -95,9 +96,18 @@ Repeat the prefix to modify behavior:
 
 Slash subcommands route to plugin commands: `:AI/stop`, `:AI/clear`, `:AI/model`, etc.
 
+### Multi-Run
+
+Each run is a tab with a waterfall log and chat input. Buffers are associated with runs — the statusline shows which run the current buffer belongs to.
+
+- First prompt from a buffer opens a run picker (existing runs + "New Run")
+- Subsequent prompts from that buffer automatically target its associated run
+- `<leader>ar` opens the run picker to switch/create runs
+- Multiple run tabs coexist with independent state and telemetry
+
 ### Diff Resolution
 
-When the model proposes edits, a dedicated tab opens with the original on the left and the proposed changes on the right:
+When the model proposes edits, a split opens within the run tab:
 
 | Key | Action |
 |-----|--------|
@@ -122,13 +132,13 @@ All keymaps live under `<leader>a`. Polite — only applied via `apply_default_k
 
 | Key | Action | | Key | Action |
 |-----|--------|-|-----|--------|
-| `aa` | Toggle modal | | `af` | Fork run |
+| `aa` | Toggle run tab | | `af` | Fork run |
 | `a?` | Ask | | `aN` | New run |
 | `a:` | Act | | `ad` | No context |
 | `a!` | Run | | `ab` | BTW inject |
 | `ax` | Stop run | | `aX` | Abort & clear |
 | `am` | Select model | | `ap` | Select persona |
-| `ar` | Switch run | | `aR` | Rename run |
+| `ar` | Pick/switch run | | `aR` | Rename run |
 | `as` | Toggle skills | | `aY` | Toggle yolo |
 | `ay` | Accept diff | | `an` | Reject diff |
 | `ae` | Accept edits | | `a]` `a[` | Next/prev diff |
@@ -163,7 +173,7 @@ require("lualine").setup({
 vim.o.statusline = "%f %m %= %{%v:lua.require('rummy.statusline').native()%} "
 ```
 
-Empty until a run exists. Segments: ⚡identity [turn]icon ↓in ↑out $cost ⊞[context%]
+Shows the current buffer's run. Empty until a buffer has an associated run. Segments: model [turn]icon tokens cost context%
 
 ## Development
 
@@ -175,16 +185,18 @@ make scenarios  # Full scenario suite
 
 ```
 lua/rummy/
-├── state.lua             # Pure state container
+├── state.lua             # Per-run state buckets
 ├── transport.lua         # JSON-RPC send/receive, background job
 ├── dispatch.lua          # Response/notification routing
 ├── client.lua            # Thin facade, autocmds
 ├── commands.lua          # User commands, AI metacommand
 ├── resolve.lua           # Proposed item resolution, prompt queue
+├── run_tab.lua           # Tab lifecycle, waterfall buffer
+├── input.lua             # Chat input buffer
+├── stream.lua            # Streaming sh/env output
 ├── diff.lua              # Vimdiff resolution (udiff)
 ├── patch.lua             # Unified diff parser/applicator
-├── ui.lua                # History modal
-├── statusline.lua        # Statusline with memoization
+├── statusline.lua        # Per-run statusline provider
 ├── hud.lua               # Signs, virtual text, toasts
 ├── selection.lua         # Visual selection capture
 ├── keymaps.lua           # Default keybindings

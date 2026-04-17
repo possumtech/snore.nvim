@@ -102,6 +102,68 @@ describe("rummy.nvim UI integrity", function()
     run_tab.close("test_run")
   end)
 
+  it("hidden schemes are not rendered", function()
+    run_tab.open("test_hidden", "test_model")
+
+    run_tab.append_history("test_hidden", {
+      { tool = "prompt", path = "prompt://1", body = "Hello", turn = 1 },
+      { tool = "user", path = "user://1", body = "user data", turn = 1 },
+      { tool = "assistant", path = "assistant://1", body = "assistant data", turn = 1 },
+      { tool = "instructions", path = "instructions://1", body = "system", turn = 1 },
+      { tool = "known", path = "known://1", body = "known data", turn = 1 },
+      { tool = "unknown", path = "unknown://1", body = "unknown data", turn = 1 },
+      { tool = "update", path = "update://1", body = "visible update", turn = 1 },
+    })
+
+    local buf = run_tab.get_waterfall_buf("test_hidden")
+    local text = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
+
+    assert.is_not_nil(text:match("<prompt"), "prompt should render")
+    assert.is_not_nil(text:match("<update"), "update should render")
+    assert.is_nil(text:match("<user"), "user should be hidden")
+    assert.is_nil(text:match("<assistant"), "assistant should be hidden")
+    assert.is_nil(text:match("<instructions"), "instructions should be hidden")
+    assert.is_nil(text:match("<known"), "known should be hidden")
+    assert.is_nil(text:match("<unknown"), "unknown should be hidden")
+
+    run_tab.close("test_hidden")
+  end)
+
+  it("close_document appends closing tags", function()
+    run_tab.open("test_close", "test_model")
+
+    run_tab.append_history("test_close", {
+      { tool = "prompt", path = "prompt://1", body = "Hello", turn = 1 },
+    })
+    run_tab.close_document("test_close")
+
+    local buf = run_tab.get_waterfall_buf("test_close")
+    local text = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
+
+    assert.is_not_nil(text:match("</turn>"), "Should have closing turn tag")
+    assert.is_not_nil(text:match("</run>"), "Should have closing run tag")
+
+    run_tab.close("test_close")
+  end)
+
+  it("blacklisted attributes are stripped", function()
+    run_tab.open("test_blacklist", "test_model")
+
+    run_tab.append_history("test_blacklist", {
+      { tool = "set", path = "set://1", body = "", turn = 1,
+        attributes = { file = "test.lua", merge = "big merge content", patch = "big patch content", target = "test.lua" } },
+    })
+
+    local buf = run_tab.get_waterfall_buf("test_blacklist")
+    local text = table.concat(vim.api.nvim_buf_get_lines(buf, 0, -1, false), "\n")
+
+    assert.is_not_nil(text:match('file="test.lua"'), "file attribute should render")
+    assert.is_nil(text:match("merge="), "merge should be blacklisted")
+    assert.is_nil(text:match("patch="), "patch should be blacklisted")
+
+    run_tab.close("test_blacklist")
+  end)
+
   it("switching to existing tab does not create a new one", function()
     run_tab.open("test_run", "test_model")
     local tabs_after_first = #vim.api.nvim_list_tabpages()

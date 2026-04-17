@@ -322,6 +322,55 @@ describe("notification dispatch chain", function()
     end)
   end)
 
+    it("terminal status (>=200) not overwritten by mid-turn status", function()
+      dispatch({
+        method = "run/state",
+        params = make_state({ status = 200 }),
+      })
+      assert.are.equals(200, state.get_run_status(RUN))
+      -- A subsequent mid-turn status should not overwrite
+      dispatch({
+        method = "run/state",
+        params = make_state({ status = 102 }),
+      })
+      assert.are.equals(200, state.get_run_status(RUN))
+    end)
+
+    it("run/proposal parses JSON string attributes", function()
+      dispatch({
+        method = "run/proposal",
+        params = {
+          run = "test_run",
+          proposed = {
+            {
+              path = "set://test.lua",
+              type = "set",
+              attributes = '{"file":"test.lua","patch":"--- a/test.lua\\n+++ b/test.lua\\n@@ -1,1 +1,1 @@\\n-old\\n+new\\n"}',
+            },
+          },
+        },
+      })
+      assert.is_true(diff.pending_count() > 0)
+    end)
+
+    it("file path extracted from scheme URL when meta.file missing", function()
+      dispatch({
+        method = "run/proposal",
+        params = {
+          run = "test_run",
+          proposed = {
+            {
+              path = "set://src/foo.lua",
+              type = "set",
+              attributes = { patch = "--- a/src/foo.lua\n+++ b/src/foo.lua\n@@ -1,1 +1,1 @@\n-old\n+new\n" },
+            },
+          },
+        },
+      })
+      assert.is_true(diff.pending_count() > 0)
+    end)
+  end)
+
   -- ── run/progress ────────────────────────────────────────────────────
 
   describe("run/progress", function()

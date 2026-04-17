@@ -35,15 +35,15 @@ Server repository: https://github.com/possumtech/rummy
 2. FEATURES                                                  *rummy-features*
 
 - Three interaction modes: Ask (?), Act (:), Run (!) with visual selection
+- Run tabs with XML waterfall log and chat input
 - Native vimdiff resolution with accept/reject/accept-edits workflow
-- Multi-run sessions with fork, rename, and run switching
+- Multi-run sessions: each run is a tab, buffers track their run
 - Model selection creates a run — no limbo state
+- Streaming shell output within run tabs
 - Yolo mode for auto-accepting all proposed changes
 - Real-time statusline with model, turn, tokens, cost, context usage
 - Server-managed personas and skills
 - File visibility controls (active, read-only, ignored) with sign column
-- Foldable history modal with box-drawing fold markers
-- Server-owned state: temperature, context window, usage, run naming
 
 ==============================================================================
 3. REQUIREMENTS                                           *rummy-requirements*
@@ -76,14 +76,24 @@ Using lazy.nvim: >lua
   :AI? What does this function do?       " Ask a question
   :AI: Fix the null check in parse()     " Request an edit
   :AI! make test                         " Run and analyze output
-  <leader>aa                             " Toggle history modal
+  <leader>ar                             " Pick/switch run
 <
 
-On first prompt you'll be asked to pick a model. This creates a run and
-the statusline lights up immediately.
+On first prompt you'll be asked to pick a model. This creates a run, opens
+a run tab, and associates the buffer with that run.
 
 ==============================================================================
 6. USAGE                                                      *rummy-usage*
+
+MULTI-RUN                                                  *rummy-multi-run*
+
+Each run is a tab with a waterfall log and chat input. Buffers are associated
+with runs — the statusline shows which run the current buffer belongs to.
+
+- First prompt from a buffer: pick or create a run, buffer is associated
+- Subsequent prompts: use the buffer's associated run automatically
+- `<leader>ar` opens a picker to switch/create runs and associate the buffer
+- Multiple run tabs can coexist with independent state
 
 THE :AI METACOMMAND                                        *rummy-ai-command*
 
@@ -104,9 +114,8 @@ Slash subcommands route to plugin commands: `:AI/stop`, `:AI/clear`, etc.
 
 DIFF RESOLUTION                                         *rummy-diff-resolution*
 
-When the model proposes edits, a dedicated tab opens with the original on the
-left and proposed changes on the right. The server sends unified diffs which
-are applied and previewed in a standard vimdiff layout:
+When the model proposes edits, a split opens within the run tab with the
+original on the left and proposed changes on the right:
 
   `do` / `dp`           Obtain / put individual hunks
   `]c` / `[c`           Jump between changes
@@ -133,13 +142,13 @@ All keymaps live under `<leader>a`. They are polite — only applied when you
 call `require("rummy").apply_default_keymaps()`, and never overwrite existing
 mappings.
 
-  `aa`     Toggle modal            `af`     Fork run
+  `aa`     Toggle run tab          `af`     Fork run
   `a?`     Ask                     `aN`     New run
   `a:`     Act                     `ad`     No context
   `a!`     Run                     `ab`     BTW inject
   `ax`     Stop run                `aX`     Abort & clear run
   `am`     Select model            `ap`     Select persona
-  `ar`     Switch run              `aR`     Rename run
+  `ar`     Pick/switch run         `aR`     Rename run
   `as`     Toggle skills           `aY`     Toggle yolo
   `ay`     Accept diff             `an`     Reject diff
   `ae`     Accept edits            `a]` `a[` Next/prev diff
@@ -156,7 +165,7 @@ Visual mode: `a?`, `a:`, `a!` capture the selection.
 
 INTERACTION ~
                                                               *:RummyToggle*
-`:RummyToggle`          Toggle the history modal (alias: `:AI`)
+`:RummyToggle`          Toggle focus between run tab and previous tab
                                                                  *:RummyAsk*
 `:RummyAsk`             Ask mode — inquiry (alias: `:AI?`)
                         Supports range, `!` for noRepo
@@ -184,13 +193,13 @@ SESSION & RUNS ~
                                                                 *:RummyStop*
 `:RummyStop`            Abort current run, stop diffs (alias: `:AI/stop`)
                                                                *:RummyClear*
-`:RummyClear`           Abort and discard run (alias: `:AI/clear`)
+`:RummyClear`           Abort and close run tab (alias: `:AI/clear`)
                                                                *:RummyModel*
 `:RummyModel`           Select model. No run: creates one. Has run: hot-swaps.
                                                              *:RummyPersona*
 `:RummyPersona`         Pick persona from server (alias: `:AI/persona`)
                                                                 *:RummyRuns*
-`:RummyRuns`            List and switch between runs
+`:RummyRuns`            Pick a run, open/create its tab, associate buffer
                                                               *:RummyRename*
 `:RummyRename`          Rename current run ([a-zA-Z0-9_], max 20 chars)
                                                                *:RummySkill*
@@ -273,8 +282,9 @@ don't already exist — never overwrites your custom bindings.
 ==============================================================================
 10. STATUSLINE                                             *rummy-statusline*
 
-The statusline is empty until a run exists. Selecting a model creates a run,
-which immediately lights up the statusline with zeroed values.
+The statusline shows the run associated with the current buffer. Empty until
+a buffer has a run. Selecting a model creates a run, which immediately lights
+up the statusline with zeroed values.
 
 Segments:
   `⚡`           Run indicator
@@ -323,12 +333,6 @@ HUD:
   `RummyHudText`          HUD popup text
   `RummyVirtualText`      Turn status virtual text
 
-Modal:
-  `RummyRunHeader`        Run header line
-  `RummyBlock_SUMMARY`    Summary section
-  `RummyBlock_PROMPT`     Prompt section
-  `RummyBlock_CONTEXT`    Context section
-
 ==============================================================================
 12. ARCHITECTURE                                         *rummy-architecture*
 
@@ -340,16 +344,18 @@ connection to the server.
   Neovim (UI)  <-stdin/stdout->  Background nvim  <-WebSocket->  Rummy server
 
 Module map:
-  `state.lua`             Pure state container (getters/setters)
+  `state.lua`             Per-run state buckets (getters/setters)
   `transport.lua`         JSON-RPC send/receive, background job lifecycle
-  `dispatch.lua`          Response/notification routing, state updates
+  `dispatch.lua`          Response/notification routing, per-run state updates
   `client.lua`            Thin facade re-exporting public API
   `commands.lua`          All user commands, AI metacommand routing
   `resolve.lua`           Proposed item resolution with prompt queue
+  `run_tab.lua`           Tab lifecycle, waterfall buffer, layout management
+  `input.lua`             Chat input buffer for run tabs
+  `stream.lua`            Streaming sh/env output with server RPC
   `diff.lua`              Vimdiff resolution (udiff only)
   `patch.lua`             Unified diff parser/applicator
-  `ui.lua`                History modal (renders from getRun responses)
-  `statusline.lua`        Statusline with memoization
+  `statusline.lua`        Per-run statusline provider
   `hud.lua`               Floating notifications, signs, virtual text
   `selection.lua`         Visual selection capture
   `keymaps.lua`           Default keybindings

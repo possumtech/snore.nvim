@@ -48,7 +48,7 @@ end
 
 M.text = function()
   local state = require("rummy.state")
-  local run = require("rummy.run_tab").current_alias() or state.get_current_run()
+  local run = require("rummy.run_tab").current_alias() or vim.b.rummy_run or state.get_current_run()
   if not run then return "" end
 
   local parts = {}

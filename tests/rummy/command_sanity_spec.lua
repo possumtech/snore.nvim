@@ -66,6 +66,7 @@ describe("command sanity", function()
   before_each(function()
     install_mocks()
     require("rummy.run_tab").close_all()
+    vim.b.rummy_run = nil
     -- Set a current run so standard ask/act don't trigger model picker
     client.set_current_run("test_run")
     -- Seed model list so reset/fork can auto-pick via mocked vim.ui.select
@@ -509,6 +510,52 @@ describe("command sanity", function()
       assert.is_not_nil(notifications[#notifications].msg:match("No active run"))
 
       client.get_current_run = original
+    end)
+  end)
+
+  -- Buffer→run association (S-2.2, S-2.5)
+  describe("buffer run association", function()
+    it("vim.b.rummy_run is used by active_run", function()
+      local original = client.get_current_run
+      client.get_current_run = function() return "global_run" end
+      vim.b.rummy_run = "buffer_run"
+
+      -- BTW inject uses active_run() — should prefer vim.b.rummy_run
+      vim.cmd("AI ... test message")
+      local msg = last_sent()
+      assert.are.equals("run/inject", msg.method)
+      assert.are.equals("buffer_run", msg.params.run)
+
+      vim.b.rummy_run = nil
+      client.get_current_run = original
+    end)
+
+    it("commands target buffer run over global run", function()
+      local original = client.get_current_run
+      client.get_current_run = function() return "global_run" end
+      vim.b.rummy_run = "buffer_run"
+
+      vim.cmd("RummyActive")
+      local msg = last_sent()
+      assert.are.equals("get", msg.method)
+      assert.are.equals("buffer_run", msg.params.run)
+
+      vim.b.rummy_run = nil
+      client.get_current_run = original
+    end)
+
+    it("directory write guard prevents writing to directories", function()
+      local diff_mod = require("rummy.diff")
+      -- Push a finding with file = "." which resolves to a directory
+      assert.has_no.errors(function()
+        diff_mod.push({
+          key = "set://.",
+          tool = "set",
+          file = ".",
+          patch = "--- a/.\n+++ b/.\n@@ -1,1 +1,1 @@\n-old\n+new\n",
+          run = "test_run",
+        })
+      end)
     end)
   end)
 end)
