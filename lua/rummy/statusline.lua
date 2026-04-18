@@ -20,6 +20,13 @@ local visibility_hls = {
   ignored = "RummyStatus_Ignored",
 }
 
+local visibility_labels = {
+  active = "Active",
+  read_only = "ReadOnly",
+  ignored = "Ignored",
+  mappable = "Mappable",
+}
+
 local function format_tokens(n)
   if n >= 1000000 then return string.format("%.1fM", n / 1000000) end
   if n >= 1000 then return string.format("%.1fk", n / 1000) end
@@ -46,12 +53,23 @@ M.file_hl = function()
   return visibility_hls[vis] or "RummyStatus_Default"
 end
 
+M.file_visibility = function()
+  local vis = require("rummy.hud").get_buffer_visibility()
+  return visibility_labels[vis]
+end
+
 M.text = function()
   local state = require("rummy.state")
-  local run = require("rummy.run_tab").current_alias() or vim.b.rummy_run or state.get_current_run()
-  if not run then return "" end
-
   local parts = {}
+
+  -- File visibility — always shown when known
+  local vis = M.file_visibility()
+  if vis then table.insert(parts, vis) end
+
+  local run = require("rummy.run_tab").current_alias() or vim.b.rummy_run or state.get_current_run()
+  if not run then
+    return table.concat(parts, "  ")
+  end
 
   local persona = state.get_persona_name()
   local alias = state.get_model_display(run)
