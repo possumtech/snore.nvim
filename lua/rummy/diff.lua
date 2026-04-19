@@ -64,7 +64,6 @@ local function resolve(finding, action)
     return
   end
   log("RESOLVE: path=" .. tostring(finding.key) .. " action=" .. action)
-  -- 2.0.0: a proposal resolves/rejects via state transition on its entry.
   local new_state = action == "accept" and "resolved" or "cancelled"
   client.send("set", { run = run, path = finding.key, state = new_state })
 end
@@ -307,10 +306,6 @@ M.reject = function()
 end
 
 M.abort = function()
-  -- :RummyStop / :RummyClear already cancel the run they own. diff.abort
-  -- is the UI-layer cleanup: clear pending findings, close diff splits.
-  -- No RPC from here — buffer-per-run means the caller already sent
-  -- the cancellation for the right run.
   cleanup()
   pending = {}
   current_idx = 0

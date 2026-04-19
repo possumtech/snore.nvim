@@ -19,7 +19,7 @@ local function install_mocks()
     table.insert(sent, { method = method, params = params })
     if callback then
       local mock_result = {}
-      -- 2.0.0: anonymous-start `set run://` returns the synthesized alias.
+      -- Anonymous start: server synthesizes alias and returns it.
       if method == "set" and params and params.path == "run://" then
         mock_result = { alias = (params.attributes and params.attributes.model or "test") .. "_mock_run" }
       end
@@ -67,8 +67,6 @@ describe("command sanity", function()
   before_each(function()
     install_mocks()
     require("rummy.run_tab").close_all()
-    -- Buffer-per-run: associate the test buffer with a run so ask/act
-    -- paths don't trigger the picker. No global "current" is involved.
     vim.b.rummy_run = "test_run"
     client.set_run_model("test_run", "test_model")
     -- Seed model list so reset/fork can auto-pick via mocked vim.ui.select
@@ -105,7 +103,7 @@ describe("command sanity", function()
 
     it("RummyClear resolves run and resets session", function()
       assert.has_no.errors(function() vim.cmd("RummyClear") end)
-      -- 2.0.0: cancellation is a set state=cancelled on run://<alias>.
+      
       local found_cancel = false
       for _, s in ipairs(sent) do
         if s.method == "set" and s.params.state == "cancelled"
@@ -126,7 +124,7 @@ describe("command sanity", function()
     end)
   end)
 
-  -- File constraint commands — 2.0.0 uses typed file/* RPCs, project-scoped.
+  -- File constraint commands
   describe("file constraints", function()
     it("RummyActive sends file/constraint visibility=active", function()
       vim.cmd("RummyActive src/*.lua")
@@ -164,7 +162,7 @@ describe("command sanity", function()
     end)
   end)
 
-  -- Ask/Act variants — 2.0.0 is `set run://<alias>` with mode in attributes.
+  -- Ask/Act variants
   local function assert_run_set(mode, opts)
     local msg = last_sent()
     assert.are.equals("set", msg.method)
@@ -320,7 +318,7 @@ describe("command sanity", function()
 
       assert.are.equals("Sonnet 4", picked_items[1])
       assert.are.equals("Opus 4", picked_items[2])
-      -- 2.0.0: hot-swap is a body-less set on run://<alias> with model in attrs.
+      
       local found_swap = false
       for _, s in ipairs(sent) do
         if s.method == "set" and s.params.path and s.params.path:match("^run://")
@@ -345,7 +343,7 @@ describe("command sanity", function()
         run = "run-err-1",
       })
 
-      -- 2.0.0: rejection is a set state=cancelled on the proposal entry.
+      
       local msg = last_sent()
       assert.are.equals("set", msg.method)
       assert.are.equals("cancelled", msg.params.state)
@@ -399,9 +397,7 @@ describe("command sanity", function()
     end)
 
     it("RummyStop aborts pending diffs and stops", function()
-      -- Buffer-per-run: RummyStop acts on this buffer's associated run.
       vim.b.rummy_run = "test-run-123"
-
       assert.has_no.errors(function() vim.cmd("RummyStop") end)
       assert.is_not_nil(notifications[#notifications].msg:match("Stopped"))
     end)
@@ -427,7 +423,7 @@ describe("command sanity", function()
       vim.b.rummy_run = "old_run"
 
       vim.cmd("RummyRename new_name")
-      -- 2.0.0: rename is an mv between run://<old> and run://<new>.
+      
       local msg = last_sent()
       assert.are.equals("mv", msg.method)
       assert.are.equals("old_run", msg.params.run)
@@ -514,7 +510,7 @@ describe("command sanity", function()
       vim.b.rummy_run = "test_run"
 
       vim.cmd("AI ... fix the tests too")
-      -- 2.0.0: inject is a body-only set on run://<alias>.
+      
       local msg = last_sent()
       assert.are.equals("set", msg.method)
       assert.are.equals("run://test_run", msg.params.path)

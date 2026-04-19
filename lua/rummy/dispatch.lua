@@ -32,9 +32,6 @@ M.handle_response = function(req_meta, result)
   elseif method == "GETRUNS" then
     -- Handled via per-request callback in resolve_run_then / RummyRuns
   elseif method == "GETRUN" then
-    -- Update state keyed by alias. No global "current" touched.
-    -- UI side effects (run_tab.open, append_history) live in the
-    -- per-request callback at the call site — not in dispatch.
     vim.schedule(function()
       if type(result) ~= "table" or not result.run then return end
       local run = result.run
@@ -48,10 +45,6 @@ M.handle_response = function(req_meta, result)
   elseif method == "GETENTRIES" then
     vim.schedule(function()
       if type(result) ~= "table" then return end
-      -- 2.0.0 getEntries returns entries with fidelity (promoted/demoted/archived).
-      -- For file buffers the project-level constraint is the authoritative source
-      -- for HUD vis (active/read_only/ignored); per-run fidelity is a best-effort
-      -- fallback for runs that don't have an explicit constraint entry yet.
       local fidelity_map = { promoted = "active", archived = "ignored" }
       local hud = require("rummy.hud")
       for _, entry in ipairs(result) do
@@ -73,8 +66,7 @@ M.handle_response = function(req_meta, result)
   elseif method == "SET" or method == "GET" or method == "RM"
       or method == "CP" or method == "MV" or method == "UPDATE"
       or method == "FILE/CONSTRAINT" or method == "FILE/DROP" then
-    -- Primitives + file/* are fire-and-forget from dispatch's POV.
-    -- Side effects are observed through run/state notifications.
+    -- Fire-and-forget: side effects arrive as run/state notifications.
   elseif result.status and result.run then
     -- Generic status response for a specific run. No fallback if
     -- result.run is absent — we refuse to guess which run a status

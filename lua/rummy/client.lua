@@ -7,11 +7,6 @@ local transport = require("rummy.transport")
 
 -- ── Re-export state ─────────────────────────────────────────────────
 
--- No current_run facade — buffer-per-run means the caller always
--- knows (or resolves) the alias explicitly. A command in a run tab
--- reads run_tab.current_alias(); in a source buffer reads vim.b.rummy_run;
--- in an input buffer parses the alias from the buffer name. Commands
--- invoked outside any of those contexts refuse, not fall back.
 M.get_model_display = state.get_model_display
 M.set_model_display = state.set_model_display
 M.get_available_models = state.get_available_models
@@ -57,9 +52,6 @@ M.notify = function(msg, level, run)
   vim.cmd("redrawstatus")
 end
 
--- 2.0.0: run config (temperature, contextLimit, model, persona) is a
--- body-less `set` on the run:// entry with the change in attributes.
--- All helpers below require an explicit run alias; refuse otherwise.
 local function set_run_attrs(run, attrs)
   M.send("set", { path = "run://" .. run, attributes = attrs })
 end

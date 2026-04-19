@@ -1,11 +1,7 @@
 local M = {}
 
--- Affirmative: this buffer's run, or nil. Three legitimate sources:
--- (1) tab membership — you're looking at a run's waterfall;
--- (2) buffer-local association — you walked a source buffer through
---     a picker and attached an alias;
--- (3) input buffer — its name encodes the run it serves.
--- No global fallback. No "last touched" heuristic.
+-- This buffer's run alias, or nil. Sources: tab membership,
+-- vim.b.rummy_run, or parsed from rummy://input/<alias>.
 local function active_run()
   local tab = require("rummy.run_tab").current_alias()
   if tab then return tab end
@@ -14,9 +10,8 @@ local function active_run()
   return name:match("^rummy://input/(.+)$")
 end
 
--- True iff the current buffer is a real, editable file — a legitimate
--- surface on which we can attach a new run association. Scratch,
--- terminal, help, rummy://* synthetic buffers all fail this check.
+-- True iff the current buffer is a real, editable file we can attach a
+-- run association to. Scratch, terminal, help, rummy://* all fail.
 local function is_real_buffer()
   local buf = vim.api.nvim_get_current_buf()
   local name = vim.api.nvim_buf_get_name(buf)
@@ -48,13 +43,10 @@ local function wrap_with_selection(prompt, opts)
   return prompt
 end
 
--- Build a 2.0.0 `set run://<alias>` request that starts, continues,
--- or forks a run. Returns a table suitable for client.send("set", …).
---
--- `mode` picks ask vs. act. `opts.reset` bypasses this buffer's run
--- association (RummyAskNew / :: / ?? etc.) and forces an anonymous
--- start — the server synthesizes a new alias and capture_alias_if_new
--- re-binds this buffer to it on response.
+-- Build a `set run://<alias>` request that starts, continues, or
+-- forks a run. `opts.reset` forces an anonymous start (path = "run://")
+-- regardless of this buffer's association; the server synthesizes the
+-- alias and capture_alias_if_new binds it on response.
 local function build_run_set(opts, mode)
   local client = require("rummy.client")
   local run = (not opts.reset) and active_run() or nil
@@ -184,11 +176,6 @@ M.pick_model_then = function(callback, force_new)
       })
       callback(model_alias)
     else
-      -- 2.0.0: don't pre-create the run. Just record the model pick.
-      -- The caller's combined `set run://` (with body, mode, model,
-      -- and other attributes) will be what actually starts the run.
-      -- Pre-creating spawned a mode-less empty ask loop that polluted
-      -- every new-run start with a spurious first turn.
       callback(model_alias)
     end
   end)
@@ -196,8 +183,7 @@ end
 
 -- When the server synthesizes a new alias (anonymous `set run://`),
 -- the response carries `{ ok, alias }`. Capture it and bind it to the
--- origin buffer — the buffer that issued the command is the one that
--- "owns" the run going forward. No global state involved.
+-- originating buffer.
 local function capture_alias_if_new(params)
   if params.path ~= "run://" then return nil end
   local client = require("rummy.client")
@@ -388,7 +374,6 @@ M.setup = function()
       client.notify("Name must be [a-zA-Z0-9_], max 20 chars", vim.log.levels.ERROR)
       return
     end
-    -- mv on the run:// entry is the 2.0.0 rename primitive.
     client.send("mv", {
       run = run,
       from = "run://" .. run,
@@ -397,9 +382,6 @@ M.setup = function()
       vim.schedule(function()
         require("rummy.state").rename_run(run, new_name)
         require("rummy.run_tab").rename(run, new_name)
-        -- Retarget every buffer currently associated with the old alias.
-        -- Buffer-per-run means the association is authoritative; drifting
-        -- buffer-locals would leave orphans.
         for _, buf in ipairs(vim.api.nvim_list_bufs()) do
           if vim.b[buf].rummy_run == run then
             vim.b[buf].rummy_run = new_name
@@ -507,7 +489,6 @@ M.setup = function()
     local client = require("rummy.client")
     local run = active_run()
     if not run then client.notify("No active run", vim.log.levels.WARN); return end
-    -- 2.0.0 getEntries is run-scoped with a filter shape.
     client.send("getEntries", { run = run, pattern = "*", scheme = "file" })
   end, {})
 
@@ -772,8 +753,7 @@ M.setup = function()
       return
     end
 
-    -- BTW: :AI... message → inject via set run://<alias> body=<msg>.
-    -- 2.0.0: body-only set on an existing run is a continuation inject.
+    -- :AI... message → inject into this buffer's run.
     if args:sub(1, 3) == "..." then
       local message = args:sub(4):gsub("^%s+", "")
       local client = require("rummy.client")

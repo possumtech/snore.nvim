@@ -46,8 +46,6 @@ describe("scenarios", function()
 
     originals.send = client.send
     client.send = function(method, params, ...)
-      -- 2.0.0: proposal resolutions are a `set` with a state transition
-      -- on the proposal entry. resolved→accept, cancelled→reject.
       if method == "set" and params and params.state
           and params.path and not params.path:match("^run://") then
         local action_map = { resolved = "accept", cancelled = "reject", failed = "error" }
@@ -128,7 +126,6 @@ describe("scenarios", function()
   it("S3: rejected edit sends reject resolution", function()
     diff.push = function(params)
       diff_pushed = true
-      -- 2.0.0: reject is a set state=cancelled on the proposal entry.
       client.send("set", {
         run = params.run or vim.b.rummy_run,
         path = params.key,

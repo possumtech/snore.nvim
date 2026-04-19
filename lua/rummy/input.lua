@@ -56,8 +56,6 @@ M.submit = function(buf, run_alias, model)
   end
   local mdl = model or client.get_run_model(run)
 
-  -- 2.0.0: ask/act are a `set` on run://<alias> with the prompt in body
-  -- and mode in attributes. Existing run + body = continuation inject.
   local attrs = { mode = mode }
   if mdl then attrs.model = mdl end
   client.send("set", {

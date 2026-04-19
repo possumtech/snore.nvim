@@ -1,8 +1,5 @@
 -- Pure state container. No side effects, no requires of rummy modules.
---
--- Strict buffer-per-run model: every accessor requires an explicit
--- alias. There is no global "current run" fallback. Buffers own their
--- run associations; commands refuse or prompt when no alias is derivable.
+-- Every accessor requires an explicit run alias.
 
 local M = {}
 

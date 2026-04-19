@@ -100,7 +100,6 @@ describe("notification dispatch chain", function()
   before_each(function()
     rummy.setup({ port = 3045 })
     install_mocks()
-    -- buffer-per-run: no global to reset. State is keyed by alias.
   end)
 
   after_each(function()
@@ -197,10 +196,7 @@ describe("notification dispatch chain", function()
       end)
     end)
 
-    it("updates state keyed by alias only — no global side effects", function()
-      -- Invariant: a notification for run X updates only that run's
-      -- entry in the state table. No global "current" exists, and no
-      -- buffer association is touched by a notification.
+    it("updates state keyed by alias only — no buffer association touched", function()
       local before = vim.b.rummy_run
       dispatch({ method = "run/state", params = make_state() })
       assert.are.equals(before, vim.b.rummy_run)

@@ -44,8 +44,6 @@ M.check = function()
     })
   end
 
-  -- Client state — buffer-per-run means "active run" depends on where
-  -- the user's cursor is. Report the current buffer's run, if any.
   local client = require("rummy.client")
   local run = require("rummy.run_tab").current_alias() or vim.b.rummy_run
   if not run then

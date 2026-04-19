@@ -28,9 +28,6 @@ M.setup = function()
   -- Run Management
   map_if_empty("n", "<leader>ar", ":RummyRuns<CR>", "Rummy: Switch Run")
   vim.keymap.set("n", "<leader>aR", function()
-    -- Pre-fill with this buffer's run. No global fallback — if the
-    -- buffer has no run, the command line opens empty and RummyRename
-    -- will refuse on its own.
     local run = require("rummy.run_tab").current_alias() or vim.b.rummy_run or ""
     vim.api.nvim_feedkeys(":RummyRename " .. run, "n", false)
   end, { desc = "Rummy: Rename Run", silent = false })

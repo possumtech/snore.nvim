@@ -164,8 +164,6 @@ M.init_project = function()
   init_pending = true
   local project_path = vim.fn.fnamemodify(vim.fn.getcwd(), ":p")
   state.set_project_path(project_path)
-  -- rummy/hello is the 2.0.0 handshake; clientVersion pin lets the
-  -- server reject MAJOR mismatches before any real work happens.
   M.send("rummy/hello", {
     name = vim.fn.fnamemodify(project_path, ":p:h:t"),
     projectRoot = project_path,

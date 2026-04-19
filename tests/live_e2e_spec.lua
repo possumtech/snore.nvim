@@ -12,8 +12,6 @@ describe("live e2e", function()
   before_each(function()
     rummy.setup({ port = 3045 })
 
-    -- Reset run state between tests. Buffer-per-run: only the buffer-
-    -- local association needs to clear; no global "current run" exists.
     vim.b.rummy_run = nil
     require("rummy.run_tab").close_all()
 
@@ -44,9 +42,6 @@ describe("live e2e", function()
     originals = {}
   end)
 
-  -- Buffer-per-run: the buffer the test is running in owns its run.
-  -- capture_alias_if_new attaches the alias to vim.b.rummy_run when
-  -- the anonymous `set run://` response comes back.
   local function wait_for_run(timeout_ms)
     timeout_ms = timeout_ms or 10000
     vim.wait(timeout_ms, function() return vim.b.rummy_run ~= nil end, 100)

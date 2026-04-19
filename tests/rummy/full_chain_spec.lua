@@ -8,8 +8,6 @@ describe("rummy.nvim full chain integration", function()
   end)
 
   it("run/state notification appends to waterfall", function()
-    -- Open a run tab. Buffer-per-run: tab membership provides alias
-    -- resolution; no global current_run needed.
     run_tab.open("chain_test", "test_model")
 
     -- Simulate a run/state notification
