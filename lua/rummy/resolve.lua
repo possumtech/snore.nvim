@@ -42,18 +42,23 @@ end
 -- ── Tool handlers ───────────────────────────────────────────────────
 
 local function handle_write(run, path, meta)
-  local file = meta.file or meta.target or path:match("^%w+://(.+)$") or ""
+  if not meta.path then
+    error("set proposal missing attributes.path: " .. tostring(path))
+  end
   require("rummy.diff").push({
     key = path,
     tool = meta._tool,
-    file = file,
+    file = meta.path,
     patch = meta.patch,
     run = run,
   })
 end
 
 local function handle_delete(run, path, meta)
-  local target = meta.path or ""
+  if not meta.path then
+    error("rm proposal missing attributes.path: " .. tostring(path))
+  end
+  local target = meta.path
 
   if should_auto_accept() then
     local abs = vim.fn.fnamemodify(target, ":p")
@@ -88,8 +93,11 @@ local function handle_delete(run, path, meta)
 end
 
 local function handle_move_copy(run, path, meta)
-  local from = meta.from or ""
-  local to = meta.to or ""
+  if not meta.from or not meta.to then
+    error("mv/cp proposal missing attributes.from or attributes.to: " .. tostring(path))
+  end
+  local from = meta.from
+  local to = meta.to
   local is_move = meta.isMove
   local label = is_move and "move" or "copy"
 
@@ -127,11 +135,10 @@ local function handle_move_copy(run, path, meta)
 end
 
 local function handle_command(run, path, meta, tool)
-  local command = meta.command or ""
-  if command == "" then
-    send_resolve(run, path, "reject", { output = "empty command" })
-    return
+  if not meta.command or meta.command == "" then
+    error("sh/env proposal missing attributes.command: " .. tostring(path))
   end
+  local command = meta.command
 
   local function start_stream()
     send_resolve(run, path, "accept")
@@ -170,7 +177,10 @@ local function handle_command(run, path, meta, tool)
 end
 
 local function handle_ask_user(run, path, meta)
-  local question = meta.question or "?"
+  if not meta.question then
+    error("ask_user proposal missing attributes.question: " .. tostring(path))
+  end
+  local question = meta.question
   local options = {}
   if type(meta.options) == "table" then
     for _, opt in ipairs(meta.options) do
