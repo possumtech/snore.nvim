@@ -12,18 +12,18 @@ Numbering: `S-{section}.{item}`. Test coverage column references test file and c
 |---|---|---|
 | S-1.1 | `init.lua` | Entry point. Calls `commands.setup()`, `run_tab.setup()`, `stream.setup()`, `statusline.setup_highlights()`, `hud.setup()`. |
 | S-1.2 | `config.lua` | Configuration with defaults (`host`, `port`). |
-| S-1.3 | `state.lua` | Per-run state buckets. `run_states[alias]` keyed by run alias. Buffer→run via `vim.b.rummy_run`. |
+| S-1.3 | `state.lua` | Per-run state buckets. `run_states[alias]` keyed by run alias. Every accessor requires an explicit alias — no global "current run." |
 | S-1.4 | `transport.lua` | JSON-RPC send/receive. Spawns headless background nvim, stdin/stdout, request queue. |
-| S-1.5 | `dispatch.lua` | Response/notification routing. Writes to per-run state. Never sets `current_run` from notifications. |
-| S-1.6 | `client.lua` | Thin facade. Autocmds (VimLeavePre, BufEnter). Config methods accept optional `run`. |
-| S-1.7 | `commands.lua` | All commands. `active_run()` = tab alias → `vim.b.rummy_run` → `current_run`. |
+| S-1.5 | `dispatch.lua` | Response/notification routing. Writes to per-run state keyed by alias. No global side effects, no buffer association changes. |
+| S-1.6 | `client.lua` | Thin facade. Autocmds (VimLeavePre, BufEnter). Config methods require an explicit `run`; refuse otherwise. |
+| S-1.7 | `commands.lua` | All commands. `active_run()` = tab alias → `vim.b.rummy_run` → parsed `rummy://input/<alias>`. No global fallback. Commands without a run refuse ("No buffer — open a file first") or prompt via picker. |
 | S-1.8 | `run_tab.lua` | Tab-per-run. Waterfall buffer (`buftype=nofile`, `filetype=xml`). Input buffer at bottom. |
 | S-1.9 | `input.lua` | 1-line input. `<CR>` submits. `?` → ask, `:` → act, plain → act. |
 | S-1.10 | `stream.lua` | Streaming sh/env. Batched 100ms. RPCs: `stream`, `stream/completed`, `stream/aborted`. |
 | S-1.11 | `resolve.lua` | Serialized prompt queue. Routes: set→diff, rm→delete, mv/cp→move, env/sh→stream, ask_user→prompt. |
 | S-1.12 | `diff.lua` | Vimdiff splits within run tab. Accept/reject/edit. Yolo auto-applies. |
 | S-1.13 | `patch.lua` | Unified diff parser/applicator. |
-| S-1.14 | `statusline.lua` | Per-run statusline. Resolves run via tab → `vim.b.rummy_run` → `current_run`. |
+| S-1.14 | `statusline.lua` | Per-buffer statusline. Reads THIS buffer's run via tab → `vim.b.rummy_run` → parsed `rummy://input/<alias>`. No run = only the file-visibility badge (if any). |
 | S-1.15 | `hud.lua` | Signs, virtual text, toasts. Per-buffer visibility. |
 | S-1.16 | `selection.lua` | Visual selection → `<selection>` XML envelope. |
 | S-1.17 | `keymaps.lua` | Polite defaults under `<leader>a`. |
@@ -34,28 +34,40 @@ Numbering: `S-{section}.{item}`. Test coverage column references test file and c
 
 ## S-2: Run Resolution
 
+Strict buffer-per-run: every AI action originates from a buffer and
+that buffer's run association is the only authoritative source. There
+is no global "current run" singleton. Three legitimate contexts:
+tab membership, buffer-local `vim.b.rummy_run`, or a synthetic input
+buffer named `rummy://input/<alias>`. Anything else refuses.
+
 | # | Behavior | Test |
 |---|---|---|
-| S-2.1 | `active_run()` checks tab alias first | `command_sanity: RummyRuns resolves to current run when one exists` |
-| S-2.2 | `active_run()` checks `vim.b.rummy_run` second | `command_sanity: vim.b.rummy_run is used by active_run` |
-| S-2.3 | `active_run()` falls back to `state.get_current_run()` | `command_sanity: RummyRename sends run/rename RPC` |
-| S-2.4 | `resolve_run_then()` shows picker when no run exists | — |
-| S-2.5 | After resolution, originating buffer stamped with `vim.b.rummy_run` | — |
-| S-2.6 | `RummyRuns` picker stamps buffer and opens/creates tab | — |
+| S-2.1 | `active_run()` returns run-tab alias when on a tab | `command_sanity: RummyRename sends mv on run:// entries for this buffer's run` |
+| S-2.2 | `active_run()` reads `vim.b.rummy_run` on source buffers | `command_sanity: vim.b.rummy_run is the authoritative source for active_run` |
+| S-2.3 | `active_run()` parses `rummy://input/<alias>` on input buffers | — |
+| S-2.4 | `active_run()` returns nil with no other fallback | — |
+| S-2.5 | `resolve_run_then()` refuses "No buffer" when not on a real, editable buffer | — |
+| S-2.6 | `resolve_run_then()` shows picker on a real buffer without a run | — |
+| S-2.7 | `capture_alias_if_new()` binds server-synthesized alias to `vim.b[origin].rummy_run` on response | — |
+| S-2.8 | `:RummyAskNew` / `::` / `??` force anonymous `set run://` regardless of buffer association | `command_sanity: RummyAskNew creates new run then sends set mode=ask` |
+| S-2.9 | Rename retargets every buffer with the old alias | `live_e2e: run/rename works` |
 
 ---
 
 ## S-3: Per-Run State
 
+Pure container. Every accessor takes an explicit alias or returns nil
+(or zero for tokens). No fallbacks to any global.
+
 | # | Behavior | Test |
 |---|---|---|
-| S-3.1 | `run_states[alias]` created on first access | `dispatch: telemetry tokens are set directly` |
-| S-3.2 | Getters fall back to `current_run` when alias is nil | `dispatch: status is set from state` |
-| S-3.3 | `rename_run()` migrates bucket and updates `current_run` | `live_e2e: run/rename works` |
-| S-3.4 | Two runs maintain independent state | `dispatch: two runs don't clobber each other` |
-| S-3.5 | `current_run` NOT set by `run/state` notifications | `dispatch: does not set current_run from notification` |
-| S-3.6 | `current_run` NOT set by `run/progress` notifications | `dispatch: does not set current_run from notification (progress)` |
-| S-3.7 | `current_run` set only by user action (picker, getRun, startRun) | — |
+| S-3.1 | `run_states[alias]` created on first access via `ensure_run` | `dispatch: telemetry tokens are set directly` |
+| S-3.2 | Getters require explicit alias; nil alias → nil result | — |
+| S-3.3 | `rename_run()` migrates the state bucket from old to new alias | `live_e2e: run/rename works` |
+| S-3.4 | Two runs maintain independent state — no shared "current" | `dispatch: two runs don't clobber each other` |
+| S-3.5 | `run/state` notifications update only the specified alias's bucket | `dispatch: updates state keyed by alias only — no global side effects` |
+| S-3.6 | `run/progress` notifications update only the specified alias's bucket | `dispatch: progress updates are keyed by alias — no buffer association` |
+| S-3.7 | Notifications never mutate buffer associations | `dispatch: updates state keyed by alias only — no global side effects` |
 
 ---
 
@@ -71,34 +83,53 @@ Numbering: `S-{section}.{item}`. Test coverage column references test file and c
 | S-4.1.4 | Background process exit resets state | `e2e_offline: silently resets state when background process exits` |
 | S-4.1.5 | Reconnects after connection drop | `live_e2e: reconnects after connection drop` |
 
-### S-4.2: Client → Server Methods
+### S-4.2: Client → Server Methods (Protocol 2.0.0)
+
+See `PLUGINS.md` §11 in the rummy server repo for the authoritative
+wire contract. This table enumerates what the nvim client sends.
+
+**Primitives** (SPEC §0.2). Object-args. Writer is `client` server-side.
 
 | # | Method | Test |
 |---|---|---|
-| S-4.2.1 | `init { name, projectRoot }` | `rummy: can setup without errors` |
-| S-4.2.2 | `ping` | `command_sanity: RummyPing sends ping` |
-| S-4.2.3 | `discover` | `command_sanity: RummyDiscover sends discover` |
-| S-4.2.4 | `getModels` | `model_selection: sends getModels when cache is empty` |
-| S-4.2.5 | `startRun { model }` | `command_sanity: RummyAskNew creates new run then sends ask` |
-| S-4.2.6 | `ask { model, prompt, run?, noRepo?, fork? }` | `command_sanity: RummyAsk sends ask with prompt` |
-| S-4.2.7 | `act { model, prompt, run?, noRepo?, fork? }` | `command_sanity: RummyAct sends act with prompt` |
-| S-4.2.8 | `run/resolve { run, resolution }` | `dispatch: run/proposal with null patch auto-rejects` |
-| S-4.2.9 | `run/abort { run }` | `command_sanity: RummyStop aborts pending diffs and stops` |
-| S-4.2.10 | `run/config { run, model?, temperature?, contextLimit? }` | `command_sanity: RummyModel picker hot-swaps on existing run` |
-| S-4.2.11 | `run/rename { run, name }` | `command_sanity: RummyRename sends run/rename RPC` |
-| S-4.2.12 | `run/inject { run, message }` | `command_sanity: AI ... sends run/inject when run is active` |
-| S-4.2.13 | `getRuns` | `live_e2e: getRuns returns run list` |
-| S-4.2.14 | `getRun { run }` | — |
-| S-4.2.15 | `get { path, run, persist?, readonly? }` | `command_sanity: RummyActive sends get with run and persist` |
-| S-4.2.16 | `store { path, run?, persist?, ignore?, clear? }` | `command_sanity: RummyIgnore sends store with run, persist, and ignore` |
-| S-4.2.17 | `getEntries { pattern?, run? }` | `command_sanity: RummyFiles sends getEntries` |
-| S-4.2.18 | `getSkills { run }` | — |
-| S-4.2.19 | `skill/add { run, name }` | — |
-| S-4.2.20 | `skill/remove { run, name }` | — |
-| S-4.2.21 | `persona/set { run, name? }` | — |
-| S-4.2.22 | `stream { run, path, channel, chunk }` | — |
-| S-4.2.23 | `stream/completed { run, path, exit_code?, duration? }` | — |
-| S-4.2.24 | `stream/aborted { run, path, reason?, duration? }` | — |
+| S-4.2.1 | `rummy/hello { name, projectRoot, clientVersion }` | `rummy: can setup without errors` |
+| S-4.2.2 | `set { run?, path, body?, state?, fidelity?, outcome?, attributes?, append?, pattern?, bodyFilter? }` | `command_sanity: RummyAsk sends set mode=ask with prompt in body` |
+| S-4.2.3 | `get { run, path, bodyFilter?, fidelity? }` | — |
+| S-4.2.4 | `rm { run, path, bodyFilter? }` | — |
+| S-4.2.5 | `cp { run, from, to, fidelity? }` | — |
+| S-4.2.6 | `mv { run, from, to, fidelity? }` | `command_sanity: RummyRename sends mv on run:// entries for this buffer's run` |
+| S-4.2.7 | `update { run, body, status?, attributes? }` | — |
+
+**Run lifecycle via primitives** (SPEC §11.4). Every run-scoped action
+is a `set` on a `run://<alias>` path.
+
+| # | Action | Mapping |
+|---|---|---|
+| S-4.2.8 | Start named run | `set { path: "run://<alias>", body: <prompt>, attributes: { model, mode, ... } }` |
+| S-4.2.9 | Start anonymous run | `set { path: "run://", body: <prompt>, attributes: { model, mode, ... } }` — server synthesizes `${model}_${epoch}` and returns `{ ok, alias }` |
+| S-4.2.10 | Cancel run | `set { path: "run://<alias>", state: "cancelled" }` |
+| S-4.2.11 | Inject continuation | `set { path: "run://<alias>", body: <message> }` |
+| S-4.2.12 | Hot-swap config | `set { path: "run://<alias>", attributes: { model?, temperature?, contextLimit?, persona? } }` |
+| S-4.2.13 | Rename run | `mv { run, from: "run://<old>", to: "run://<new>" }` |
+| S-4.2.14 | Resolve proposal | `set { run, path: "<entry>", state: "resolved", body?: <output> }` |
+| S-4.2.15 | Reject proposal | `set { run, path: "<entry>", state: "cancelled" }` |
+
+**Config & queries** (§11.5 typed helpers).
+
+| # | Method | Test |
+|---|---|---|
+| S-4.2.16 | `ping` | `command_sanity: RummyPing sends ping` |
+| S-4.2.17 | `discover` | `command_sanity: RummyDiscover sends discover` |
+| S-4.2.18 | `getModels` | `model_selection: sends getModels when cache is empty` |
+| S-4.2.19 | `getRuns` | `live_e2e: getRuns returns run list` |
+| S-4.2.20 | `getRun { run }` | — |
+| S-4.2.21 | `getEntries { run?, pattern?, scheme?, state?, fidelity?, bodyFilter? }` | `command_sanity: RummyFiles sends getEntries` |
+| S-4.2.22 | `file/constraint { pattern, visibility }` (project-scoped; no run) | `command_sanity: RummyActive sends file/constraint visibility=active` |
+| S-4.2.23 | `file/drop { pattern }` (project-scoped; no run) | `command_sanity: RummyDrop sends file/drop` |
+| S-4.2.24 | `getConstraints` (project-scoped) | — |
+| S-4.2.25 | `getSkills { run }` / `listSkills` / `skill/add` / `skill/remove` | — |
+| S-4.2.26 | `listPersonas` / `persona/set { run, name? }` | — |
+| S-4.2.27 | `stream { run, path, channel, chunk }` / `stream/completed` / `stream/aborted` | — |
 
 ### S-4.3: Server → Client Notifications
 
@@ -114,13 +145,23 @@ Numbering: `S-{section}.{item}`. Test coverage column references test file and c
 | S-4.3.8 | `ui/notify` shows vim.notify | — |
 | S-4.3.9 | Terminal status (≥200) does not get overwritten by mid-turn (<200) | `dispatch: terminal status (>=200) not overwritten by mid-turn status` |
 
-### S-4.4: Status Codes
+### S-4.4: Run status codes (numeric)
 
-`100` queued, `102` running, `200` completed, `202` proposed, `499` aborted, `500` failed.
+Carried on the `run/state` wire as `status`. The nvim client treats
+these as integers; the rummy server dual-tracks a string `state` on
+`run://` entries (SPEC §0.5) but the wire here remains numeric:
+`100` queued, `102` running, `200` completed, `202` proposed, `499`
+cancelled, `500` failed.
 
-### S-4.5: Field Names
+### S-4.5: Entry state vocabulary (string)
 
-`body` (not value), `attributes` (not meta). Tool type from path scheme (`set://` → `set`).
+Proposal resolutions and `run://` state transitions use the entry
+state enum: `proposed | streaming | resolved | failed | cancelled`.
+
+### S-4.6: Field Names
+
+`body` (not value), `attributes` (not meta). Tool type derived from
+path scheme (`set://` → `set`).
 
 ---
 
@@ -177,18 +218,18 @@ Numbering: `S-{section}.{item}`. Test coverage column references test file and c
 | S-7.10 | `RummyAsk!` / `RummyAct!` bang sends noRepo | `command_sanity: RummyAsk! sends ask with noRepo via bang` |
 | S-7.11 | `RummyRun` executes command, sends output as act | `command_sanity: RummyRun executes command and sends act` |
 | S-7.12 | `RummyRuns` picker opens/creates tab, stamps buffer | — |
-| S-7.13 | `RummyRename` sends run/rename, rejects invalid | `command_sanity: RummyRename rejects invalid names`, `command_sanity: RummyRename sends run/rename RPC` |
-| S-7.14 | `RummyStop` aborts run, diffs, streams | `command_sanity: RummyStop aborts pending diffs and stops` |
-| S-7.15 | `RummyClear` aborts, closes tab | `command_sanity: RummyClear resets session without RPC` |
-| S-7.16 | `RummyModel` picker or direct select | `command_sanity: RummyModel picker uses display field`, `model_selection: sends getModels when cache is empty` |
-| S-7.17 | `RummyPersona` picker sends persona/set | — |
+| S-7.13 | `RummyRename` sends `mv` on `run://` entries, retargets buffer associations, rejects invalid names | `command_sanity: RummyRename rejects invalid names`, `command_sanity: RummyRename sends mv on run:// entries for this buffer's run` |
+| S-7.14 | `RummyStop` cancels this buffer's run, aborts diffs/streams | `command_sanity: RummyStop aborts pending diffs and stops` |
+| S-7.15 | `RummyClear` cancels and closes tab for this buffer's run, detaches association | `command_sanity: RummyClear resolves run and resets session` |
+| S-7.16 | `RummyModel` picker or direct select (hot-swaps on existing run; queues model pick otherwise) | `command_sanity: RummyModel picker uses display field and hot-swaps on existing run`, `model_selection: sends getModels when cache is empty` |
+| S-7.17 | `RummyPersona` picker sends `persona/set` | — |
 | S-7.18 | `RummySkill` toggle +name/-name or picker | — |
-| S-7.19 | `RummyActive` sends get with persist | `command_sanity: RummyActive sends get with run and persist` |
-| S-7.20 | `RummyReadOnly` sends get with readonly | `command_sanity: RummyReadOnly sends get with run, persist, and readonly` |
-| S-7.21 | `RummyIgnore` sends store with ignore | `command_sanity: RummyIgnore sends store with run, persist, and ignore` |
-| S-7.22 | `RummyDrop` sends store with clear | `command_sanity: RummyDrop sends store with persist and clear` |
-| S-7.23 | `RummyFiles` sends getEntries | `command_sanity: RummyFiles sends getEntries` |
-| S-7.24 | `RummyStatus` sends getEntries with pattern | `command_sanity: RummyStatus sends getEntries with pattern` |
+| S-7.19 | `RummyActive` sends `file/constraint { visibility: "active" }` (project-scoped) | `command_sanity: RummyActive sends file/constraint visibility=active` |
+| S-7.20 | `RummyReadOnly` sends `file/constraint { visibility: "readonly" }` (server-enforced) | `command_sanity: RummyReadOnly sends file/constraint visibility=readonly` |
+| S-7.21 | `RummyIgnore` sends `file/constraint { visibility: "ignore" }` | `command_sanity: RummyIgnore sends file/constraint visibility=ignore` |
+| S-7.22 | `RummyDrop` sends `file/drop` to remove overlay row | `command_sanity: RummyDrop sends file/drop` |
+| S-7.23 | `RummyFiles` sends `getEntries { run, scheme: "file", pattern: "*" }` | `command_sanity: RummyFiles sends getEntries` |
+| S-7.24 | `RummyStatus` sends `getEntries { run, scheme: "file", pattern: <rel> }` | `command_sanity: RummyStatus sends getEntries with run, pattern, scheme` |
 | S-7.25 | `RummyTest` set/run test command | `command_sanity: RummyTest with args sets command`, `command_sanity: RummyTest without args runs saved command` |
 | S-7.26 | `RummyTestAuto` auto-sends | `command_sanity: RummyTestAuto runs and auto-sends without prompt` |
 | S-7.27 | `RummyYolo` toggles yolo | `command_sanity: RummyYolo toggles yolo mode` |
@@ -209,11 +250,11 @@ Numbering: `S-{section}.{item}`. Test coverage column references test file and c
 | S-8.2 | `:AI [text]` | Ask (default) | `command_sanity: AI with text defaults to ask` |
 | S-8.3 | `:AI? [p]` | Ask | `command_sanity: AI ? routes to ask` |
 | S-8.4 | `:AI: [p]` | Act | `command_sanity: AI : routes to act` |
-| S-8.5 | `:AI?? [p]` | Ask + new run | `command_sanity: AI ?? routes to ask with new run` |
+| S-8.5 | `:AI?? [p]` | Ask + new run (ignores buffer's run, forces anonymous start) | `command_sanity: AI ?? routes to ask with new run` |
 | S-8.6 | `:AI:: [p]` | Act + new run | `command_sanity: AI :: routes to act with new run` |
 | S-8.7 | `:AI??? [p]` | Ask + noRepo | `command_sanity: AI ??? routes to ask with noRepo` |
 | S-8.8 | `:AI???? [p]` | Ask + fork | `command_sanity: AI ???? routes to ask with fork` |
-| S-8.9 | `:AI... [msg]` | BTW inject | `command_sanity: AI ... sends run/inject when run is active`, `command_sanity: AI ... warns when no active run` |
+| S-8.9 | `:AI... [msg]` | Inject via body-only `set` on this buffer's run | `command_sanity: AI ... injects message via body-only set on this buffer's run`, `command_sanity: AI ... warns when this buffer has no run` |
 | S-8.10 | `:AI/[sub]` | Subcommand router | `command_sanity: AI /ping routes to RummyPing`, `command_sanity: AI /clear routes to RummyClear`, `command_sanity: AI /stop routes to RummyStop` |
 
 ---
@@ -224,7 +265,7 @@ Numbering: `S-{section}.{item}`. Test coverage column references test file and c
 |---|---|---|
 | S-9.1 | All under `<leader>a`, polite (never overwrite) | `rummy: registers polite keymaps on explicit call` |
 | S-9.2 | `<leader>am` maps to RummyModel | `model_selection: maps <leader>am to RummyModel` |
-| S-9.3 | `<leader>aR` populates rename with active run | — |
+| S-9.3 | `<leader>aR` pre-fills rename with this buffer's run (empty if none) | — |
 
 ---
 
@@ -262,8 +303,8 @@ Numbering: `S-{section}.{item}`. Test coverage column references test file and c
 | S-12.3 | Old RummyModels not registered | `model_selection: does not register the old RummyModels command` |
 | S-12.4 | AI/model routes to RummyModel | `model_selection: routes AI/model to RummyModel without error` |
 | S-12.5 | Fetches models when cache empty | `model_selection: sends getModels when cache is empty` |
-| S-12.6 | Hot-swap on existing run via run/config | `command_sanity: RummyModel picker hot-swaps on existing run` |
-| S-12.7 | New run via startRun when force_new | `command_sanity: RummyAskNew creates new run then sends ask` |
+| S-12.6 | Hot-swap on existing run via body-less `set run://<alias>` with `attributes.model` | `command_sanity: RummyModel picker uses display field and hot-swaps on existing run` |
+| S-12.7 | Anonymous new run via `set run://` on reset/force_new; server synthesizes alias | `command_sanity: RummyAskNew creates new run then sends set mode=ask` |
 
 ---
 
@@ -288,9 +329,9 @@ Numbering: `S-{section}.{item}`. Test coverage column references test file and c
 | S-14.2 | noRepo mode works | `live_e2e: ask: noRepo mode works` |
 | S-14.3 | Model display from server | `live_e2e: model display updates from server` |
 | S-14.4 | Waterfall renders history | `live_e2e: waterfall renders run history` |
-| S-14.5 | BufEnter getEntries | `live_e2e: BufEnter sends getEntries without crash` |
+| S-14.5 | BufEnter sends `getConstraints` for HUD overlay | `live_e2e: BufEnter sends getEntries without crash` |
 | S-14.6 | Reconnect after drop | `live_e2e: reconnects after connection drop` |
-| S-14.7 | run/inject works | `live_e2e: run/inject works on active run` |
+| S-14.7 | Inject via `set { path: "run://<alias>", body }` works against this buffer's run | `live_e2e: run/inject works on this buffer's run` |
 | S-14.8 | getRuns works | `live_e2e: getRuns returns run list` |
 | S-14.9 | run/rename works | `live_e2e: run/rename works` |
 
@@ -316,20 +357,20 @@ Remaining items with no test coverage (`—` in test column):
 
 | # | Gap | Priority | Notes |
 |---|---|---|---|
-| S-2.4 | `resolve_run_then` picker flow | MEDIUM | Requires mocking async getRuns callback chain |
-| S-2.5 | Buffer stamped after resolution | MEDIUM | Same — async picker makes unit testing hard |
-| S-2.6 | RummyRuns stamps buffer and opens tab | MEDIUM | Same |
-| S-3.7 | `current_run` only from user action | LOW | Covered indirectly by S-3.5 and S-3.6 |
+| S-2.3 | Input buffer name parse returns alias | LOW | Trivial pattern match; covered indirectly by input.submit behavior |
+| S-2.5 | `resolve_run_then` "No buffer" refusal path | MEDIUM | Needs a harness that leaves the test in a no-name scratch buffer |
+| S-2.6 | `resolve_run_then` picker flow on real buffer | MEDIUM | Requires mocking async getRuns callback chain |
+| S-2.7 | `capture_alias_if_new` buffer binding | MEDIUM | Requires an in-memory "send" that yields a response with alias |
+| S-2.9 | Rename retargets every buffer with the old alias | MEDIUM | Requires multiple buffer setup |
 | S-5.7 | Prompt queue serialization | LOW | Requires concurrent prompt simulation |
 | S-6.7 | Auto-scroll to bottom | LOW | Window scroll state hard to test headless |
 | S-6.9 | `<run>` tag refresh on append | LOW | Cosmetic |
 | S-6.12 | Run tag shows per-run telemetry | LOW | Cosmetic |
-| S-7.12 | RummyRuns full picker flow | MEDIUM | Requires mocking async getRuns |
 | S-7.32 | Temperature commands | LOW | Requires mocking getRun callback |
 | S-7.33 | Context commands | LOW | Requires state.get_context_effective to be set |
 
 Items covered by newly added tests:
-- S-2.2: `command_sanity: vim.b.rummy_run is used by active_run`
+- S-2.2: `command_sanity: vim.b.rummy_run is the authoritative source for active_run`
 - S-4.3.7: `dispatch: run/proposal parses JSON string attributes`
 - S-4.3.9: `dispatch: terminal status (>=200) not overwritten by mid-turn status`
 - S-5.10: `dispatch: file path extracted from scheme URL when meta.file missing`

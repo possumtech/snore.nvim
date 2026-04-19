@@ -58,9 +58,15 @@ local function cleanup()
 end
 
 local function resolve(finding, action)
-  local run = finding.run or client.get_current_run()
+  local run = finding.run
+  if not run then
+    log("RESOLVE: finding has no run alias; refusing " .. action)
+    return
+  end
   log("RESOLVE: path=" .. tostring(finding.key) .. " action=" .. action)
-  client.send("run/resolve", { run = run, resolution = { path = finding.key, action = action } })
+  -- 2.0.0: a proposal resolves/rejects via state transition on its entry.
+  local new_state = action == "accept" and "resolved" or "cancelled"
+  client.send("set", { run = run, path = finding.key, state = new_state })
 end
 
 local function apply_to_file(finding)
@@ -130,7 +136,7 @@ local function show_current()
 
   -- Try to open within the run tab; fall back to a new tab
   local run_tab = require("rummy.run_tab")
-  local run_alias = finding.run or client.get_current_run()
+  local run_alias = finding.run
   local waterfall_win = run_alias and run_tab.get_waterfall_win(run_alias)
 
   if waterfall_win then
@@ -301,14 +307,14 @@ M.reject = function()
 end
 
 M.abort = function()
-  local run_id = client.get_current_run()
-  if run_id then
-    client.send("run/abort", { run = run_id })
-  end
+  -- :RummyStop / :RummyClear already cancel the run they own. diff.abort
+  -- is the UI-layer cleanup: clear pending findings, close diff splits.
+  -- No RPC from here — buffer-per-run means the caller already sent
+  -- the cancellation for the right run.
   cleanup()
   pending = {}
   current_idx = 0
-  require("rummy.client").notify("Run aborted, all findings discarded", vim.log.levels.INFO)
+  require("rummy.client").notify("Findings discarded", vim.log.levels.INFO)
 end
 
 M.next = function()

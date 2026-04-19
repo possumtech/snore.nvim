@@ -50,8 +50,14 @@ describe("model selection", function()
     client.send = original_send
   end)
 
-  -- Integration: RummyModel with empty model list sends getModels RPC
+  -- Integration: RummyModel with empty model list sends getModels RPC.
+  -- Buffer-per-run: RummyModel needs a valid run context (either an
+  -- existing buffer-local run to hot-swap, or a real buffer to attach
+  -- to). We pretend the test buffer is associated with an existing run.
   it("sends getModels when cache is empty", function()
+    vim.b.rummy_run = "test_run"
+    client.set_run_model("test_run", "existing_model")
+
     local original_send = client.send
     local sent_method = nil
     client.send = function(method, params)
@@ -79,6 +85,7 @@ describe("model selection", function()
     assert.is_not_nil(notified_msg)
     assert.is_not_nil(notified_msg:match("No models available"))
 
+    vim.b.rummy_run = nil
     vim.wait = original_wait
     vim.notify = original_notify
     client.send = original_send

@@ -12,8 +12,8 @@ describe("live e2e", function()
   before_each(function()
     rummy.setup({ port = 3045 })
 
-    -- Reset run state between tests
-    client.set_current_run(nil)
+    -- Reset run state between tests. Buffer-per-run: only the buffer-
+    -- local association needs to clear; no global "current run" exists.
     vim.b.rummy_run = nil
     require("rummy.run_tab").close_all()
 
@@ -44,19 +44,20 @@ describe("live e2e", function()
     originals = {}
   end)
 
+  -- Buffer-per-run: the buffer the test is running in owns its run.
+  -- capture_alias_if_new attaches the alias to vim.b.rummy_run when
+  -- the anonymous `set run://` response comes back.
   local function wait_for_run(timeout_ms)
     timeout_ms = timeout_ms or 10000
-    vim.wait(timeout_ms, function()
-      return (client.get_current_run() or vim.b.rummy_run) ~= nil
-    end, 100)
-    return client.get_current_run() or vim.b.rummy_run
+    vim.wait(timeout_ms, function() return vim.b.rummy_run ~= nil end, 100)
+    return vim.b.rummy_run
   end
 
   local function wait_for_status(target, timeout_ms)
     timeout_ms = timeout_ms or 30000
     local state = require("rummy.state")
     return vim.wait(timeout_ms, function()
-      local run = client.get_current_run() or vim.b.rummy_run
+      local run = vim.b.rummy_run
       if not run then return false end
       return state.get_run_status(run) == target
     end, 200)
@@ -138,7 +139,7 @@ describe("live e2e", function()
 
   it("reconnects after connection drop", function()
     client.stop()
-    client.set_current_run(nil)
+    vim.b.rummy_run = nil
     vim.wait(500, function() return false end)
 
     vim.cmd("RummyPing")
@@ -150,17 +151,18 @@ describe("live e2e", function()
     assert.is_true(ok, "Should reconnect and complete")
   end)
 
-  it("run/inject works on active run", function()
+  it("run/inject works on this buffer's run", function()
     -- Create a run first
     vim.cmd("RummyAsk! Say ok")
     wait_for_status(200, 30000)
-    local run = client.get_current_run()
+    local run = vim.b.rummy_run
     assert.is_not_nil(run)
 
     assert.has_no.errors(function()
       vim.cmd("AI ... Also remember 13.")
     end)
-    assert.are.equals(run, client.get_current_run())
+    -- Inject goes to this buffer's run; association doesn't change.
+    assert.are.equals(run, vim.b.rummy_run)
   end)
 
   it("getRuns returns run list", function()
@@ -172,14 +174,15 @@ describe("live e2e", function()
   it("run/rename works", function()
     vim.cmd("RummyAsk! Say ok")
     wait_for_status(200, 30000)
-    local run = client.get_current_run()
+    local run = vim.b.rummy_run
     assert.is_not_nil(run)
 
     local new_name = "e2e_" .. os.time()
     assert.has_no.errors(function()
       vim.cmd("RummyRename " .. new_name)
     end)
-    vim.wait(2000, function() return client.get_current_run() == new_name end, 100)
-    assert.are.equals(new_name, client.get_current_run())
+    -- After rename completes, this buffer's association should update.
+    vim.wait(2000, function() return vim.b.rummy_run == new_name end, 100)
+    assert.are.equals(new_name, vim.b.rummy_run)
   end)
 end)

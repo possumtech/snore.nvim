@@ -87,13 +87,23 @@ a run tab, and associates the buffer with that run.
 
 MULTI-RUN                                                  *rummy-multi-run*
 
-Each run is a tab with a waterfall log and chat input. Buffers are associated
-with runs — the statusline shows which run the current buffer belongs to.
+Strict buffer-per-run. Every AI action originates from a buffer, and
+that buffer's run association is the only authoritative source — there
+is no global "current run" that commands fall back to.
 
-- First prompt from a buffer: pick or create a run, buffer is associated
-- Subsequent prompts: use the buffer's associated run automatically
-- `<leader>ar` opens a picker to switch/create runs and associate the buffer
-- Multiple run tabs can coexist with independent state
+- Each run is a tab with a waterfall log and a chat input buffer.
+- Source buffers carry their association in `vim.b.rummy_run`.
+- First prompt from a source buffer with no association opens a run
+  picker (existing runs + "New Run"); the choice is attached to that
+  buffer.
+- Subsequent prompts from that buffer automatically target its run.
+- `<leader>ar` opens the picker to switch or create, and attaches the
+  chosen alias to the originating buffer.
+- Actions invoked from a scratch / no-name buffer refuse with
+  *"No buffer — open a file first"* rather than guessing.
+- Multiple run tabs coexist with fully independent state and telemetry.
+- Notifications update per-alias state only; they never mutate any
+  buffer's run association.
 
 THE :AI METACOMMAND                                        *rummy-ai-command*
 
@@ -102,13 +112,13 @@ Every interaction flows through `:AI`. The first character determines the mode:
   `?`   Ask — inquiry, no code changes
   `:`   Act — surgical edits via unified diff
   `!`   Run — execute shell command, send output to model
-  `...` BTW — inject a message into the active run
+  `...` BTW — inject a message into this buffer's run
 
 Repeat the prefix to modify behavior:
 
-  Double    `:AI??`    New run (pick a new model)
+  Double    `:AI??`    New run (ignores this buffer's association)
   Triple    `:AI???`   No repo context (bare prompt)
-  Quadruple `:AI????`  Fork (branch from current run)
+  Quadruple `:AI????`  Fork (branch from this buffer's run)
 
 Slash subcommands route to plugin commands: `:AI/stop`, `:AI/clear`, etc.
 
@@ -183,41 +193,49 @@ INTERACTION ~
                                                              *:RummyActDumb*
 `:RummyActDumb`         Act with no repo context (alias: `:AI:::`)
                                                              *:RummyAskFork*
-`:RummyAskFork`         Ask, forking current run (alias: `:AI????`)
+`:RummyAskFork`         Ask, forking this buffer's run (alias: `:AI????`)
                                                              *:RummyActFork*
-`:RummyActFork`         Act, forking current run
+`:RummyActFork`         Act, forking this buffer's run
                                                                 *:RummyFork*
-`:RummyFork`            Fork current run (alias: `:AI::::`)
+`:RummyFork`            Fork this buffer's run (alias: `:AI::::`)
 
 SESSION & RUNS ~
                                                                 *:RummyStop*
-`:RummyStop`            Abort current run, stop diffs (alias: `:AI/stop`)
+`:RummyStop`            Cancel this buffer's run, stop diffs (alias: `:AI/stop`)
                                                                *:RummyClear*
-`:RummyClear`           Abort and close run tab (alias: `:AI/clear`)
+`:RummyClear`           Cancel this buffer's run, close its tab, detach (alias: `:AI/clear`)
                                                                *:RummyModel*
-`:RummyModel`           Select model. No run: creates one. Has run: hot-swaps.
+`:RummyModel`           Select model. Has run: hot-swaps via set attributes.
+                        No run: records the pick for the next ask/act.
                                                              *:RummyPersona*
 `:RummyPersona`         Pick persona from server (alias: `:AI/persona`)
                                                                 *:RummyRuns*
-`:RummyRuns`            Pick a run, open/create its tab, associate buffer
+`:RummyRuns`            Pick a run, open/create its tab, associate this buffer
                                                               *:RummyRename*
-`:RummyRename`          Rename current run ([a-zA-Z0-9_], max 20 chars)
+`:RummyRename`          Rename this buffer's run ([a-zA-Z0-9_], max 20 chars).
+                        Retargets every buffer that had the old alias.
                                                                *:RummySkill*
 `:RummySkill`           Toggle skills (+name, -name, or picker)
 
 CONTEXT & FILES ~
+
+File constraints are project-scoped overlays — they apply across every
+run in the project. Patterns can be literal paths or globs. Server
+enforces `readonly` by refusing `set://` proposals that target
+protected paths.
+
                                                               *:RummyActive*
-`:RummyActive`          Set file/glob to active (full fidelity, editable)
+`:RummyActive`          file/constraint visibility=active (full fidelity, editable)
                                                             *:RummyReadOnly*
-`:RummyReadOnly`        Set file/glob to read-only
+`:RummyReadOnly`        file/constraint visibility=readonly (server refuses writes)
                                                               *:RummyIgnore*
-`:RummyIgnore`          Exclude file/glob from context
+`:RummyIgnore`          file/constraint visibility=ignore (hidden from runs)
                                                                 *:RummyDrop*
-`:RummyDrop`            Remove file constraint, revert to default
+`:RummyDrop`            file/drop — remove the overlay row for this pattern
                                                                *:RummyFiles*
-`:RummyFiles`           Query all project entries from server
+`:RummyFiles`           getEntries scheme=file for this buffer's run
                                                               *:RummyStatus*
-`:RummyStatus`          Query visibility status of a file
+`:RummyStatus`          getEntries for a specific file in this buffer's run
 
 DIFF & TEST ~
                                                               *:RummyAccept*
@@ -245,13 +263,13 @@ META ~
                                                             *:RummyDiscover*
 `:RummyDiscover`        Request server capabilities
                                                               *:RummyTempUp*
-`:RummyTempUp`          Increase temperature on current run
+`:RummyTempUp`          Increase temperature on this buffer's run
                                                             *:RummyTempDown*
-`:RummyTempDown`        Decrease temperature on current run
+`:RummyTempDown`        Decrease temperature on this buffer's run
                                                            *:RummyContextUp*
-`:RummyContextUp`       Increase context window on current run
+`:RummyContextUp`       Increase context window on this buffer's run
                                                          *:RummyContextDown*
-`:RummyContextDown`     Decrease context window on current run
+`:RummyContextDown`     Decrease context window on this buffer's run
 
 ==============================================================================
 9. CONFIGURATION                                       *rummy-configuration*
@@ -370,7 +388,7 @@ Run `:checkhealth rummy` to verify your setup. The health check verifies:
 - Neovim version >= 0.10
 - plenary.nvim is installed
 - Server is reachable at the configured host:port
-- Client initialization state and active run
+- Client initialization state and this buffer's run (buffer-per-run)
 
 ==============================================================================
 vim:tw=78:ts=8:ft=help:norl:

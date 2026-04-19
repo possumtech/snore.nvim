@@ -1,9 +1,12 @@
 -- Pure state container. No side effects, no requires of rummy modules.
+--
+-- Strict buffer-per-run model: every accessor requires an explicit
+-- alias. There is no global "current run" fallback. Buffers own their
+-- run associations; commands refuse or prompt when no alias is derivable.
 
 local M = {}
 
 local project_path = nil
-local current_run = nil
 local available_models = {}
 local selected_model = nil
 local interacted = false
@@ -62,18 +65,13 @@ M.consume_selected_model = function()
   return m
 end
 
--- Run identity
-M.get_current_run = function() return current_run end
-M.set_current_run = function(rid) current_run = rid end
-
--- Per-run state access
+-- Per-run state access — every accessor requires explicit alias.
 M.get_run_state = function(alias) return ensure_run(alias) end
 
 M.get_model_display = function(alias)
-  local a = alias or current_run
-  if not a then return "Rummy" end
-  local rs = run_states[a]
-  return (rs and rs.model_display) or a
+  if not alias then return "Rummy" end
+  local rs = run_states[alias]
+  return (rs and rs.model_display) or alias
 end
 M.set_model_display = function(alias, d)
   local rs = ensure_run(alias)
@@ -81,7 +79,7 @@ M.set_model_display = function(alias, d)
 end
 
 M.get_run_model = function(alias)
-  local rs = run_states[alias or current_run]
+  local rs = alias and run_states[alias]
   return rs and rs.model
 end
 M.set_run_model = function(alias, m)
@@ -90,7 +88,7 @@ M.set_run_model = function(alias, m)
 end
 
 M.get_run_status = function(alias)
-  local rs = run_states[alias or current_run]
+  local rs = alias and run_states[alias]
   return rs and rs.status
 end
 M.set_run_status = function(alias, s)
@@ -99,7 +97,7 @@ M.set_run_status = function(alias, s)
 end
 
 M.get_run_turn = function(alias)
-  local rs = run_states[alias or current_run]
+  local rs = alias and run_states[alias]
   return rs and rs.turn
 end
 M.set_run_turn = function(alias, t)
@@ -108,7 +106,7 @@ M.set_run_turn = function(alias, t)
 end
 
 M.get_run_status_text = function(alias)
-  local rs = run_states[alias or current_run]
+  local rs = alias and run_states[alias]
   return rs and rs.status_text
 end
 M.set_run_status_text = function(alias, t)
@@ -117,7 +115,7 @@ M.set_run_status_text = function(alias, t)
 end
 
 M.get_run_tokens = function(alias)
-  local rs = run_states[alias or current_run]
+  local rs = alias and run_states[alias]
   if not rs then return 0, 0 end
   return rs.tokens_in, rs.tokens_out
 end
@@ -127,7 +125,7 @@ M.set_run_tokens = function(alias, i, o)
 end
 
 M.get_turn_tokens = function(alias)
-  local rs = run_states[alias or current_run]
+  local rs = alias and run_states[alias]
   return rs and rs.turn_tokens or 0
 end
 M.set_turn_tokens = function(alias, t)
@@ -136,7 +134,7 @@ M.set_turn_tokens = function(alias, t)
 end
 
 M.get_run_cost = function(alias)
-  local rs = run_states[alias or current_run]
+  local rs = alias and run_states[alias]
   return rs and rs.cost
 end
 M.set_run_cost = function(alias, c)
@@ -145,7 +143,7 @@ M.set_run_cost = function(alias, c)
 end
 
 M.get_context_effective = function(alias)
-  local rs = run_states[alias or current_run]
+  local rs = alias and run_states[alias]
   return rs and rs.context_effective
 end
 M.set_context_effective = function(alias, v)
@@ -154,7 +152,7 @@ M.set_context_effective = function(alias, v)
 end
 
 M.get_context_max = function(alias)
-  local rs = run_states[alias or current_run]
+  local rs = alias and run_states[alias]
   return rs and rs.context_max
 end
 M.set_context_max = function(alias, v)
@@ -167,7 +165,6 @@ M.rename_run = function(old_alias, new_alias)
     run_states[new_alias] = run_states[old_alias]
     run_states[old_alias] = nil
   end
-  if current_run == old_alias then current_run = new_alias end
 end
 
 -- Interaction

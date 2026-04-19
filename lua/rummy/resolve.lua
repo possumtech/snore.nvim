@@ -32,10 +32,14 @@ local function get_display()
   return require("rummy.client").get_model_display()
 end
 
+-- 2.0.0: proposal resolution is a state transition on the entry itself.
+-- accept → state=resolved; reject → state=cancelled. extra.output, if
+-- given, becomes the entry body (carries the user's answer or reason).
 local function send_resolve(run, path, action, extra)
-  local res = { path = path, action = action }
-  if extra then for k, v in pairs(extra) do res[k] = v end end
-  require("rummy.client").send("run/resolve", { run = run, resolution = res })
+  local state_map = { accept = "resolved", reject = "cancelled", error = "failed" }
+  local params = { run = run, path = path, state = state_map[action] or "cancelled" }
+  if extra and extra.output then params.body = extra.output end
+  require("rummy.client").send("set", params)
 end
 
 -- ── Tool handlers ───────────────────────────────────────────────────

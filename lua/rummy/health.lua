@@ -44,13 +44,18 @@ M.check = function()
     })
   end
 
-  -- Client state
+  -- Client state — buffer-per-run means "active run" depends on where
+  -- the user's cursor is. Report the current buffer's run, if any.
   local client = require("rummy.client")
-  local run = client.get_current_run()
+  local run = require("rummy.run_tab").current_alias() or vim.b.rummy_run
+  if not run then
+    local name = vim.api.nvim_buf_get_name(0)
+    run = name:match("^rummy://input/(.+)$")
+  end
   if run then
-    vim.health.ok("Active run: " .. run)
+    vim.health.ok("This buffer's run: " .. run)
   elseif client.has_interacted() then
-    vim.health.ok("Client initialized, no active run")
+    vim.health.ok("Client initialized; this buffer has no run association")
   else
     vim.health.info("Client not yet initialized")
   end

@@ -84,26 +84,36 @@ The first character determines the mode:
 | `?` | Ask | Inquiry — no code changes |
 | `:` | Act | Surgical edits via unified diff |
 | `!` | Run | Execute shell command, send output to model |
-| `...` | BTW | Inject a message into the active run |
+| `...` | BTW | Inject a message into this buffer's run |
 
 Repeat the prefix to modify behavior:
 
 | Modifier | Example | Effect |
 |----------|---------|--------|
-| Double | `:AI??` | New run (pick a new model) |
+| Double | `:AI??` | New run (ignores this buffer's current association) |
 | Triple | `:AI???` | No repo context (bare prompt) |
-| Quadruple | `:AI????` | Fork (branch from current run) |
+| Quadruple | `:AI????` | Fork (branch from this buffer's run) |
 
 Slash subcommands route to plugin commands: `:AI/stop`, `:AI/clear`, `:AI/model`, etc.
 
 ### Multi-Run
 
-Each run is a tab with a waterfall log and chat input. Buffers are associated with runs — the statusline shows which run the current buffer belongs to.
+Strict buffer-per-run. Every AI action originates from a buffer, and
+that buffer's run association is the only source of truth — there is
+no global "current run" that commands can fall back to.
 
-- First prompt from a buffer opens a run picker (existing runs + "New Run")
-- Subsequent prompts from that buffer automatically target its associated run
-- `<leader>ar` opens the run picker to switch/create runs
-- Multiple run tabs coexist with independent state and telemetry
+- Each run is a tab with a waterfall log and a chat input buffer.
+- Source buffers carry their association in `vim.b.rummy_run`.
+- First prompt from a source buffer with no association opens a run
+  picker (existing runs + "New Run"). Your choice is attached to that
+  buffer going forward.
+- Subsequent prompts from that buffer automatically target its run.
+- `<leader>ar` opens the picker to switch or create.
+- Actions invoked from a scratch / no-name buffer refuse with
+  *"No buffer — open a file first"* rather than guessing.
+- Multiple run tabs coexist with independent state and telemetry;
+  notifications update per-alias state without touching any buffer's
+  association.
 
 ### Diff Resolution
 

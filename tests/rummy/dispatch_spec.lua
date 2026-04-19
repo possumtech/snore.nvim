@@ -100,7 +100,7 @@ describe("notification dispatch chain", function()
   before_each(function()
     rummy.setup({ port = 3045 })
     install_mocks()
-    client.set_current_run(nil)
+    -- buffer-per-run: no global to reset. State is keyed by alias.
   end)
 
   after_each(function()
@@ -197,12 +197,14 @@ describe("notification dispatch chain", function()
       end)
     end)
 
-    it("does not set current_run from notification", function()
-      dispatch({
-        method = "run/state",
-        params = make_state(),
-      })
-      assert.is_nil(client.get_current_run())
+    it("updates state keyed by alias only — no global side effects", function()
+      -- Invariant: a notification for run X updates only that run's
+      -- entry in the state table. No global "current" exists, and no
+      -- buffer association is touched by a notification.
+      local before = vim.b.rummy_run
+      dispatch({ method = "run/state", params = make_state() })
+      assert.are.equals(before, vim.b.rummy_run)
+      assert.are.equals("xpro", state.get_model_display(RUN))
     end)
 
     it("run/proposal with ask_user triggers vim.ui.select", function()
@@ -256,7 +258,7 @@ describe("notification dispatch chain", function()
       assert.is_true(diff.pending_count() > 0)
     end)
 
-    it("run/proposal with null patch auto-rejects via diff.push", function()
+    it("run/proposal with null patch auto-rejects via set state=cancelled", function()
       dispatch({
         method = "run/proposal",
         params = {
@@ -271,10 +273,11 @@ describe("notification dispatch chain", function()
         },
       })
 
+      -- 2.0.0: rejection is a set with state=cancelled on the proposal entry.
       local msg = last_sent()
-      assert.are.equals("run/resolve", msg.method)
-      assert.are.equals("reject", msg.params.resolution.action)
-      assert.are.equals("set://test.lua", msg.params.resolution.path)
+      assert.are.equals("set", msg.method)
+      assert.are.equals("cancelled", msg.params.state)
+      assert.are.equals("set://test.lua", msg.params.path)
     end)
 
     it("run/proposal with env triggers command execution", function()
@@ -299,8 +302,9 @@ describe("notification dispatch chain", function()
       })
 
       local msg = last_sent()
-      assert.are.equals("run/resolve", msg.method)
-      assert.are.equals("accept", msg.params.resolution.action)
+      -- 2.0.0: acceptance is a set with state=resolved on the proposal entry.
+      assert.are.equals("set", msg.method)
+      assert.are.equals("resolved", msg.params.state)
     end)
 
     it("two runs don't clobber each other", function()
@@ -402,9 +406,11 @@ describe("notification dispatch chain", function()
       end)
     end)
 
-    it("does not set current_run from notification", function()
+    it("progress updates are keyed by alias — no buffer association", function()
+      local before = vim.b.rummy_run
       dispatch({ method = "run/progress", params = { run = RUN, status = "thinking", turn = 1 } })
-      assert.is_nil(client.get_current_run())
+      assert.are.equals(before, vim.b.rummy_run)
+      assert.are.equals("thinking", state.get_run_status(RUN))
     end)
   end)
 

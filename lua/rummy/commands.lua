@@ -1,7 +1,33 @@
 local M = {}
 
+-- Affirmative: this buffer's run, or nil. Three legitimate sources:
+-- (1) tab membership — you're looking at a run's waterfall;
+-- (2) buffer-local association — you walked a source buffer through
+--     a picker and attached an alias;
+-- (3) input buffer — its name encodes the run it serves.
+-- No global fallback. No "last touched" heuristic.
 local function active_run()
-  return require("rummy.run_tab").current_alias() or vim.b.rummy_run or require("rummy.client").get_current_run()
+  local tab = require("rummy.run_tab").current_alias()
+  if tab then return tab end
+  if vim.b.rummy_run then return vim.b.rummy_run end
+  local name = vim.api.nvim_buf_get_name(0)
+  return name:match("^rummy://input/(.+)$")
+end
+
+-- True iff the current buffer is a real, editable file — a legitimate
+-- surface on which we can attach a new run association. Scratch,
+-- terminal, help, rummy://* synthetic buffers all fail this check.
+local function is_real_buffer()
+  local buf = vim.api.nvim_get_current_buf()
+  local name = vim.api.nvim_buf_get_name(buf)
+  if name == "" then return false end
+  if name:match("^rummy://") then return false end
+  if vim.bo[buf].buftype ~= "" then return false end
+  return true
+end
+
+local function refuse_no_buffer()
+  require("rummy.client").notify("No buffer — open a file first", vim.log.levels.WARN)
 end
 
 local function wrap_with_selection(prompt, opts)
@@ -22,25 +48,30 @@ local function wrap_with_selection(prompt, opts)
   return prompt
 end
 
-local function build_request_params(opts)
+-- Build a 2.0.0 `set run://<alias>` request that starts, continues,
+-- or forks a run. Returns a table suitable for client.send("set", …).
+--
+-- `mode` picks ask vs. act. `opts.reset` bypasses this buffer's run
+-- association (RummyAskNew / :: / ?? etc.) and forces an anonymous
+-- start — the server synthesizes a new alias and capture_alias_if_new
+-- re-binds this buffer to it on response.
+local function build_run_set(opts, mode)
   local client = require("rummy.client")
-  local params = {
-    prompt = wrap_with_selection(opts.args, opts),
+  local run = (not opts.reset) and active_run() or nil
+  local prompt = wrap_with_selection(opts.args, opts)
+  local model = client.consume_selected_model() or (run and client.get_run_model(run))
+
+  local attributes = { model = model, mode = mode }
+  if opts.bang or opts.noRepo then attributes.noRepo = true end
+  if opts.fork then attributes.fork = true end
+
+  -- Empty alias → anonymous start; server synthesizes.
+  local path = "run://" .. (run or "")
+  return {
+    path = path,
+    body = prompt or "",
+    attributes = attributes,
   }
-
-  if opts.bang or opts.noRepo then
-    params.noRepo = true
-  end
-
-  local run = active_run()
-  if run then params.run = run end
-
-  if opts.fork then params.fork = true end
-
-  local model = client.consume_selected_model() or client.get_run_model(run)
-  params.model = model
-
-  return params
 end
 
 local function associate_buffer(bufnr, alias)
@@ -49,34 +80,27 @@ local function associate_buffer(bufnr, alias)
   end
 end
 
+-- Resolve this buffer's run (or attach one via picker) and invoke
+-- callback(alias, model). If `alias` is nil the caller is expected to
+-- emit an anonymous `set run://` — capture_alias_if_new then attaches
+-- the new alias to origin_buf when the server's response arrives.
 local function resolve_run_then(callback)
   local client = require("rummy.client")
   local run_tab = require("rummy.run_tab")
+
+  local existing = active_run()
+  if existing then
+    callback(existing, client.get_run_model(existing))
+    return
+  end
+
+  if not is_real_buffer() then
+    refuse_no_buffer()
+    return
+  end
+
   local origin_buf = vim.api.nvim_get_current_buf()
 
-  -- If on a run tab, use that run
-  local tab_alias = run_tab.current_alias()
-  if tab_alias then
-    callback(tab_alias, client.get_run_model(tab_alias))
-    return
-  end
-
-  -- If buffer already has a run, use it
-  local buf_run = vim.b.rummy_run
-  if buf_run and client.get_run_model(buf_run) then
-    callback(buf_run, client.get_run_model(buf_run))
-    return
-  end
-
-  -- If there's a current run with a model, use it
-  local current = client.get_current_run()
-  if current and client.get_run_model(current) then
-    associate_buffer(origin_buf, current)
-    callback(current, client.get_run_model(current))
-    return
-  end
-
-  -- Show picker: existing runs + "New Run"
   client.send("getRuns", {}, false, function(runs)
     local items = { "New Run" }
     local run_map = {}
@@ -86,23 +110,24 @@ local function resolve_run_then(callback)
       run_map[label] = r.run
     end
 
-    vim.ui.select(items, { prompt = "Select Run:" }, function(choice)
+    vim.ui.select(items, { prompt = "Attach this buffer to:" }, function(choice)
       if not choice then return end
       if choice == "New Run" then
+        -- Defer run creation to the caller's single `set run://` send.
+        -- capture_alias_if_new binds origin_buf when the alias returns.
         M.pick_model_then(function(model)
-          local run = client.get_current_run()
-          associate_buffer(origin_buf, run)
-          callback(run, model)
+          callback(nil, model)
         end, true)
       else
         local alias = run_map[choice]
-        client.set_current_run(alias)
         associate_buffer(origin_buf, alias)
         client.send("getRun", { run = alias }, false, function(result)
-          if result.model then client.set_run_model(alias, result.model) end
-          run_tab.open(alias, result.model)
-          run_tab.append_history(alias, (result.context or {}).history, result.last_summary)
-          callback(alias, result.model or client.get_run_model(alias))
+          if result and result.model then
+            client.set_run_model(alias, result.model)
+          end
+          run_tab.open(alias, result and result.model)
+          run_tab.append_history(alias, (result and result.context or {}).history, result and result.last_summary)
+          callback(alias, result and result.model or client.get_run_model(alias))
         end)
       end
     end)
@@ -152,34 +177,57 @@ M.pick_model_then = function(callback, force_new)
     local run = active_run()
     if run then client.set_run_model(run, model_alias) end
     if run and not force_new then
-      -- Hot-swap model on existing run
-      client.send("run/config", { run = run, model = model_alias })
+      -- Hot-swap model on existing run via run:// attributes set.
+      client.send("set", {
+        path = "run://" .. run,
+        attributes = { model = model_alias },
+      })
       callback(model_alias)
     else
-      -- Create a new run, then fire callback
-      client.send("startRun", { model = model_alias }, false, function(result)
-        if result.run then
-          client.set_current_run(result.run)
-          client.set_run_model(result.run, model_alias)
-          require("rummy.run_tab").open(result.run, model_alias)
-          vim.cmd("redrawstatus")
-        end
-        callback(model_alias)
-      end)
+      -- 2.0.0: don't pre-create the run. Just record the model pick.
+      -- The caller's combined `set run://` (with body, mode, model,
+      -- and other attributes) will be what actually starts the run.
+      -- Pre-creating spawned a mode-less empty ask loop that polluted
+      -- every new-run start with a spurious first turn.
+      callback(model_alias)
     end
   end)
+end
+
+-- When the server synthesizes a new alias (anonymous `set run://`),
+-- the response carries `{ ok, alias }`. Capture it and bind it to the
+-- origin buffer — the buffer that issued the command is the one that
+-- "owns" the run going forward. No global state involved.
+local function capture_alias_if_new(params)
+  if params.path ~= "run://" then return nil end
+  local client = require("rummy.client")
+  local model = params.attributes and params.attributes.model
+  local origin_buf = vim.api.nvim_get_current_buf()
+  return function(result)
+    if not (result and result.alias) then return end
+    if model then client.set_run_model(result.alias, model) end
+    if origin_buf and vim.api.nvim_buf_is_valid(origin_buf) then
+      vim.b[origin_buf].rummy_run = result.alias
+    end
+    vim.schedule(function()
+      require("rummy.run_tab").open(result.alias, model)
+      vim.cmd("redrawstatus")
+    end)
+  end
+end
+
+local function send_run_set(params)
+  require("rummy.client").send("set", params, false, capture_alias_if_new(params))
 end
 
 M.ask = function(opts)
   if opts.reset then
     M.pick_model_then(function()
-      local params = build_request_params(opts)
-      require("rummy.client").send("ask", params)
+      send_run_set(build_run_set(opts, "ask"))
     end, true)
   else
     resolve_run_then(function()
-      local params = build_request_params(opts)
-      require("rummy.client").send("ask", params)
+      send_run_set(build_run_set(opts, "ask"))
     end)
   end
 end
@@ -187,13 +235,11 @@ end
 M.act = function(opts)
   if opts.reset then
     M.pick_model_then(function()
-      local params = build_request_params(opts)
-      require("rummy.client").send("act", params)
+      send_run_set(build_run_set(opts, "act"))
     end, true)
   else
     resolve_run_then(function()
-      local params = build_request_params(opts)
-      require("rummy.client").send("act", params)
+      send_run_set(build_run_set(opts, "act"))
     end)
   end
 end
@@ -232,8 +278,7 @@ M.run = function(opts)
   local output = vim.fn.system(full_cmd)
   local packet = string.format('<selection command="%s" type="output">\n%s\n</selection>', cmd, output)
   opts.args = packet
-  local request_params = build_request_params(opts)
-  require("rummy.client").send("act", request_params)
+  require("rummy.client").send("set", build_run_set(opts, "act"))
 end
 
 M.setup = function()
@@ -278,6 +323,12 @@ M.setup = function()
   vim.api.nvim_create_user_command("RummyRuns", function()
     local client = require("rummy.client")
     local run_tab = require("rummy.run_tab")
+
+    if not is_real_buffer() and not active_run() then
+      refuse_no_buffer()
+      return
+    end
+
     local origin_buf = vim.api.nvim_get_current_buf()
 
     client.send("getRuns", {}, false, function(runs)
@@ -289,22 +340,32 @@ M.setup = function()
         run_map[label] = r.run
       end
 
-      vim.ui.select(items, { prompt = "Select Run:" }, function(choice)
+      vim.ui.select(items, { prompt = "Attach this buffer to:" }, function(choice)
         if not choice then return end
         if choice == "New Run" then
+          -- `set run://` with an empty body just starts an empty run;
+          -- that's legitimate from RummyRuns, where the user isn't
+          -- issuing a prompt yet. capture_alias_if_new will bind the
+          -- returned alias to origin_buf.
           M.pick_model_then(function(model)
-            local run = client.get_current_run()
-            associate_buffer(origin_buf, run)
-            run_tab.open(run, model)
+            client.send("set", {
+              path = "run://",
+              body = "",
+              attributes = { model = model },
+            }, false, capture_alias_if_new({
+              path = "run://",
+              attributes = { model = model },
+            }))
           end, true)
         else
           local alias = run_map[choice]
-          client.set_current_run(alias)
           associate_buffer(origin_buf, alias)
           client.send("getRun", { run = alias }, false, function(result)
-            if result.model then client.set_run_model(alias, result.model) end
-            run_tab.open(alias, result.model)
-            run_tab.append_history(alias, (result.context or {}).history, result.last_summary)
+            if result and result.model then
+              client.set_run_model(alias, result.model)
+            end
+            run_tab.open(alias, result and result.model)
+            run_tab.append_history(alias, (result and result.context or {}).history, result and result.last_summary)
           end)
         end
       end)
@@ -327,7 +388,27 @@ M.setup = function()
       client.notify("Name must be [a-zA-Z0-9_], max 20 chars", vim.log.levels.ERROR)
       return
     end
-    client.send("run/rename", { run = run, name = new_name })
+    -- mv on the run:// entry is the 2.0.0 rename primitive.
+    client.send("mv", {
+      run = run,
+      from = "run://" .. run,
+      to = "run://" .. new_name,
+    }, false, function()
+      vim.schedule(function()
+        require("rummy.state").rename_run(run, new_name)
+        require("rummy.run_tab").rename(run, new_name)
+        -- Retarget every buffer currently associated with the old alias.
+        -- Buffer-per-run means the association is authoritative; drifting
+        -- buffer-locals would leave orphans.
+        for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+          if vim.b[buf].rummy_run == run then
+            vim.b[buf].rummy_run = new_name
+          end
+        end
+        client.notify("Renamed to '" .. new_name .. "'", nil, new_name)
+        vim.cmd("redrawstatus")
+      end)
+    end)
   end, { nargs = 1 })
 
   vim.api.nvim_create_user_command("RummyRun", M.run, { nargs = "*", range = true })
@@ -352,9 +433,12 @@ M.setup = function()
     vim.ui.input({ prompt = "Send to " .. model .. "? [Message/ESC to cancel]: " }, function(input)
       if input then
         local packet = string.format('<selection command="%s" type="output">\n%s\n</selection>%s', M._test_command, output, input)
-        client.send("act", {
-          prompt = packet,
-          run = active_run(),
+        local run = active_run()
+        local model_alias = client.consume_selected_model() or client.get_run_model(run)
+        client.send("set", {
+          path = "run://" .. (run or ""),
+          body = packet,
+          attributes = { model = model_alias, mode = "act" },
         })
       end
     end)
@@ -370,9 +454,12 @@ M.setup = function()
 
     local output = vim.fn.system(M._test_command)
     local packet = string.format('<selection command="%s" type="output">\n%s\n</selection>', M._test_command, output)
-    client.send("act", {
-      prompt = packet,
-      run = active_run(),
+    local run = active_run()
+    local model_alias = client.consume_selected_model() or client.get_run_model(run)
+    client.send("set", {
+      path = "run://" .. (run or ""),
+      body = packet,
+      attributes = { model = model_alias, mode = "act" },
     })
     require("rummy.client").notify("Test results sent to " .. client.get_model_display(), vim.log.levels.INFO)
   end, {})
@@ -388,34 +475,49 @@ M.setup = function()
 
   vim.api.nvim_create_user_command("RummyModel", function(opts)
     local client = require("rummy.client")
+    local run = active_run()
+
     if opts.args ~= "" then
-      local run = active_run()
       client.set_selected_model(opts.args)
-      if run then client.set_run_model(run, opts.args) end
       if run then
-        client.send("run/config", { run = run, model = opts.args })
+        -- Hot-swap the model attribute on the existing run://.
+        client.set_run_model(run, opts.args)
+        client.send("set", {
+          path = "run://" .. run,
+          attributes = { model = opts.args },
+        })
+        client.notify("Model: " .. opts.args, nil, run)
       else
-        client.send("startRun", { model = opts.args }, false, function(result)
-          if result.run then
-            client.set_current_run(result.run)
-            vim.cmd("redrawstatus")
-          end
-        end)
+        -- No existing run: just record the pick. Next ask/act will use
+        -- it. Not spawning a phantom empty run just to carry the choice.
+        client.notify("Model: " .. opts.args .. " (queued for next run)")
       end
-      client.notify("Model: " .. opts.args)
+      return
+    end
+
+    -- Bare :RummyModel — show picker.
+    if not run and not is_real_buffer() then
+      refuse_no_buffer()
       return
     end
     M.pick_model_then(function() end)
   end, { nargs = "?" })
 
   vim.api.nvim_create_user_command("RummyFiles", function()
-    require("rummy.client").send("getEntries", { pattern = "*" })
+    local client = require("rummy.client")
+    local run = active_run()
+    if not run then client.notify("No active run", vim.log.levels.WARN); return end
+    -- 2.0.0 getEntries is run-scoped with a filter shape.
+    client.send("getEntries", { run = run, pattern = "*", scheme = "file" })
   end, {})
 
   vim.api.nvim_create_user_command("RummyStatus", function(opts)
+    local client = require("rummy.client")
+    local run = active_run()
+    if not run then client.notify("No active run", vim.log.levels.WARN); return end
     local file = opts.args ~= "" and opts.args or vim.api.nvim_buf_get_name(0)
-    local rel = require("rummy.client").get_relative_path(file)
-    require("rummy.client").send("getEntries", { pattern = rel })
+    local rel = client.get_relative_path(file)
+    client.send("getEntries", { run = run, pattern = rel, scheme = "file" })
   end, { nargs = "?", complete = "file" })
 
   local return_tabpage = nil
@@ -545,13 +647,18 @@ M.setup = function()
     end)
   end, { nargs = "?" })
 
-  -- Session Management (client-side only — no phantom RPCs)
+  -- Session Management — cancel is a run:// state transition.
+  local function cancel_run(run)
+    require("rummy.client").send("set", {
+      path = "run://" .. run,
+      state = "cancelled",
+    })
+  end
+
   vim.api.nvim_create_user_command("RummyStop", function()
     local client = require("rummy.client")
     local run = active_run()
-    if run then
-      client.send("run/abort", { run = run })
-    end
+    if run then cancel_run(run) end
     require("rummy.diff").abort()
     require("rummy.resolve").abort()
     require("rummy.stream").abort_all()
@@ -562,26 +669,36 @@ M.setup = function()
     local client = require("rummy.client")
     local run = active_run()
     if run then
-      client.send("run/abort", { run = run })
+      cancel_run(run)
+      require("rummy.run_tab").close(run)
+      -- Detach this buffer from the run it owned, if any.
+      if vim.b.rummy_run == run then vim.b.rummy_run = nil end
     end
     require("rummy.diff").abort()
     require("rummy.resolve").abort()
     require("rummy.stream").abort_all()
-    if run then require("rummy.run_tab").close(run) end
-    client.set_current_run(nil)
     client.notify("Run cleared", vim.log.levels.INFO)
   end, {})
 
-  -- Arrow controls: temperature via getRun + run/config
+  -- Temperature: fetch current value, clamp, write back via run:// attrs.
+  local function set_temperature(new_temp)
+    local client = require("rummy.client")
+    local run = active_run()
+    if not run then client.notify("No active run", vim.log.levels.WARN); return end
+    client.send("set", {
+      path = "run://" .. run,
+      attributes = { temperature = new_temp },
+    })
+    client.notify("Temperature: " .. string.format("%.1f", new_temp))
+  end
+
   vim.api.nvim_create_user_command("RummyTempUp", function()
     local client = require("rummy.client")
     local run = active_run()
     if not run then client.notify("No active run", vim.log.levels.WARN); return end
     client.send("getRun", { run = run }, false, function(result)
       local cur = result.temperature or 0.7
-      local new_temp = math.min(2.0, cur + 0.1)
-      client.send("run/config", { run = run, temperature = new_temp })
-      client.notify("Temperature: " .. string.format("%.1f", new_temp))
+      set_temperature(math.min(2.0, cur + 0.1))
     end)
   end, {})
 
@@ -591,9 +708,7 @@ M.setup = function()
     if not run then client.notify("No active run", vim.log.levels.WARN); return end
     client.send("getRun", { run = run }, false, function(result)
       local cur = result.temperature or 0.7
-      local new_temp = math.max(0.0, cur - 0.1)
-      client.send("run/config", { run = run, temperature = new_temp })
-      client.notify("Temperature: " .. string.format("%.1f", new_temp))
+      set_temperature(math.max(0.0, cur - 0.1))
     end)
   end, {})
 
@@ -605,36 +720,37 @@ M.setup = function()
     require("rummy.client").context_down(active_run())
   end, {})
 
-  -- Context management via Pattern-based Actions
+  -- File constraints — project-scoped, glob-friendly, no run required.
+  -- `file/constraint` is the typed RPC; see PLUGINS.md §11.5.
+  local function constraint_pattern(opts)
+    local client = require("rummy.client")
+    return opts.args ~= "" and opts.args
+      or client.get_relative_path(vim.api.nvim_buf_get_name(0))
+  end
+
   vim.api.nvim_create_user_command("RummyActive", function(opts)
     local client = require("rummy.client")
-    local run = active_run()
-    if not run then client.notify("No active run", vim.log.levels.WARN); return end
     local hud = require("rummy.hud")
-    local pattern = opts.args ~= "" and opts.args or client.get_relative_path(vim.api.nvim_buf_get_name(0))
-    client.send("get", { path = pattern, run = run, persist = true })
+    local pattern = constraint_pattern(opts)
+    client.send("file/constraint", { pattern = pattern, visibility = "active" })
     hud.mark_buffer("active")
     client.notify(pattern .. " → active")
   end, { nargs = "?", complete = "file" })
 
   vim.api.nvim_create_user_command("RummyReadOnly", function(opts)
     local client = require("rummy.client")
-    local run = active_run()
-    if not run then client.notify("No active run", vim.log.levels.WARN); return end
     local hud = require("rummy.hud")
-    local pattern = opts.args ~= "" and opts.args or client.get_relative_path(vim.api.nvim_buf_get_name(0))
-    client.send("get", { path = pattern, run = run, persist = true, readonly = true })
+    local pattern = constraint_pattern(opts)
+    client.send("file/constraint", { pattern = pattern, visibility = "readonly" })
     hud.mark_buffer("read_only")
     client.notify(pattern .. " → read-only")
   end, { nargs = "?", complete = "file" })
 
   vim.api.nvim_create_user_command("RummyIgnore", function(opts)
     local client = require("rummy.client")
-    local run = active_run()
-    if not run then client.notify("No active run", vim.log.levels.WARN); return end
     local hud = require("rummy.hud")
-    local pattern = opts.args ~= "" and opts.args or client.get_relative_path(vim.api.nvim_buf_get_name(0))
-    client.send("store", { path = pattern, run = run, persist = true, ignore = true })
+    local pattern = constraint_pattern(opts)
+    client.send("file/constraint", { pattern = pattern, visibility = "ignore" })
     hud.mark_buffer("ignored")
     client.notify(pattern .. " → ignored")
   end, { nargs = "?", complete = "file" })
@@ -642,8 +758,8 @@ M.setup = function()
   vim.api.nvim_create_user_command("RummyDrop", function(opts)
     local client = require("rummy.client")
     local hud = require("rummy.hud")
-    local pattern = opts.args ~= "" and opts.args or client.get_relative_path(vim.api.nvim_buf_get_name(0))
-    client.send("store", { path = pattern, persist = true, clear = true })
+    local pattern = constraint_pattern(opts)
+    client.send("file/drop", { pattern = pattern })
     hud.mark_buffer("mappable")
     client.notify(pattern .. " → dropped")
   end, { nargs = "?", complete = "file" })
@@ -656,7 +772,8 @@ M.setup = function()
       return
     end
 
-    -- BTW: :AI... message → run/inject
+    -- BTW: :AI... message → inject via set run://<alias> body=<msg>.
+    -- 2.0.0: body-only set on an existing run is a continuation inject.
     if args:sub(1, 3) == "..." then
       local message = args:sub(4):gsub("^%s+", "")
       local client = require("rummy.client")
@@ -669,7 +786,10 @@ M.setup = function()
         client.notify("No message to inject", vim.log.levels.WARN)
         return
       end
-      client.send("run/inject", { run = run, message = message })
+      client.send("set", {
+        path = "run://" .. run,
+        body = message,
+      })
       client.notify("Injected: " .. message)
       return
     end

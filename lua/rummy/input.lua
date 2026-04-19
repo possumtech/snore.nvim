@@ -36,27 +36,35 @@ M.submit = function(buf, run_alias, model)
   local text = vim.fn.trim(table.concat(lines, "\n"))
   if text == "" then return end
 
-  -- Detect mode from prefix
-  local method = "act"
+  -- Prefix picks mode (ask vs. act). Default is act.
+  local mode = "act"
   if text:sub(1, 2) == "? " then
-    method = "ask"
+    mode = "ask"
     text = text:sub(3)
   elseif text:sub(1, 2) == ": " then
-    method = "act"
+    mode = "act"
     text = text:sub(3)
   end
 
-  -- Send
-  local run = run_alias or client.get_current_run()
-  local mdl = model or client.get_run_model()
+  -- Input buffer's run is baked into create(): the buffer name is
+  -- rummy://input/<alias> and run_alias was captured at creation.
+  -- No fallback; if we don't have it here something is wired wrong.
+  local run = run_alias
   if not run then
     client.notify("No active run", vim.log.levels.WARN)
     return
   end
+  local mdl = model or client.get_run_model(run)
 
-  local params = { prompt = text, run = run }
-  if mdl then params.model = mdl end
-  client.send(method, params)
+  -- 2.0.0: ask/act are a `set` on run://<alias> with the prompt in body
+  -- and mode in attributes. Existing run + body = continuation inject.
+  local attrs = { mode = mode }
+  if mdl then attrs.model = mdl end
+  client.send("set", {
+    path = "run://" .. run,
+    body = text,
+    attributes = attrs,
+  })
 
   -- Clear the input buffer
   vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "" })

@@ -124,7 +124,7 @@ M.send = function(method, params, is_notification, callback)
   end
   local json = vim.json.encode(request)
   M.log("SEND: " .. json)
-  if not is_initialized and method ~= "init" then
+  if not is_initialized and method ~= "rummy/hello" then
     table.insert(pending_queue, json)
     require("rummy.client").init_project()
     return
@@ -164,9 +164,12 @@ M.init_project = function()
   init_pending = true
   local project_path = vim.fn.fnamemodify(vim.fn.getcwd(), ":p")
   state.set_project_path(project_path)
-  M.send("init", {
+  -- rummy/hello is the 2.0.0 handshake; clientVersion pin lets the
+  -- server reject MAJOR mismatches before any real work happens.
+  M.send("rummy/hello", {
     name = vim.fn.fnamemodify(project_path, ":p:h:t"),
     projectRoot = project_path,
+    clientVersion = "2.0.0",
   })
 end
 

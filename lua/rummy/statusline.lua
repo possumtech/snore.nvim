@@ -66,7 +66,14 @@ M.text = function()
   local vis = M.file_visibility()
   if vis then table.insert(parts, vis) end
 
-  local run = require("rummy.run_tab").current_alias() or vim.b.rummy_run or state.get_current_run()
+  -- The statusline reflects THIS buffer's run, not a global one.
+  -- No alias here = this buffer isn't associated with a run; render
+  -- only the file-visibility badge (if any) and stop.
+  local run = require("rummy.run_tab").current_alias() or vim.b.rummy_run
+  if not run then
+    local name = vim.api.nvim_buf_get_name(0)
+    run = name:match("^rummy://input/(.+)$")
+  end
   if not run then
     return table.concat(parts, "  ")
   end

@@ -23,8 +23,8 @@ end
 M.handle_response = function(req_meta, result)
   local method = tostring(req_meta.method):upper()
 
-  if method == "INIT" then
-    log("INIT: project initialized (projectId=" .. tostring(result.projectId) .. ")")
+  if method == "RUMMY/HELLO" then
+    log("HELLO: project initialized (projectId=" .. tostring(result.projectId) .. ", rummyVersion=" .. tostring(result.rummyVersion) .. ")")
   elseif method == "GETMODELS" then
     state.set_available_models(result)
   elseif method == "DISCOVER" then
@@ -32,40 +32,30 @@ M.handle_response = function(req_meta, result)
   elseif method == "GETRUNS" then
     -- Handled via per-request callback in resolve_run_then / RummyRuns
   elseif method == "GETRUN" then
+    -- Update state keyed by alias. No global "current" touched.
+    -- UI side effects (run_tab.open, append_history) live in the
+    -- per-request callback at the call site — not in dispatch.
     vim.schedule(function()
-      if type(result) ~= "table" then return end
+      if type(result) ~= "table" or not result.run then return end
       local run = result.run
-      if run then state.set_current_run(run) end
       if result.model then state.set_run_model(run, result.model) end
       if result.status then state.set_run_status(run, result.status) end
       if result.turn then state.set_run_turn(run, result.turn) end
       redraw_statusline()
-      local run_tab = require("rummy.run_tab")
-      run_tab.open(run, result.model)
-      run_tab.append_history(run, (result.context or {}).history, result.last_summary)
     end)
-  elseif method == "RUN/RENAME" then
-    vim.schedule(function()
-      if result.run then
-        local old = state.get_current_run()
-        state.rename_run(old, result.run)
-        require("rummy.run_tab").rename(old, result.run)
-        require("rummy.client").notify("Renamed to '" .. result.run .. "'")
-        redraw_statusline()
-      end
-    end)
-  elseif method == "RUN/CONFIG" then
-    vim.schedule(function()
-      require("rummy.client").notify("Config updated")
-      redraw_statusline()
-    end)
+  elseif method == "GETCONSTRAINTS" then
+    -- Handled via per-request callback in BufEnter / RummyFiles
   elseif method == "GETENTRIES" then
     vim.schedule(function()
       if type(result) ~= "table" then return end
-      local state_map = { full = "active", summary = "active", index = "active", stored = "ignored" }
+      -- 2.0.0 getEntries returns entries with fidelity (promoted/demoted/archived).
+      -- For file buffers the project-level constraint is the authoritative source
+      -- for HUD vis (active/read_only/ignored); per-run fidelity is a best-effort
+      -- fallback for runs that don't have an explicit constraint entry yet.
+      local fidelity_map = { promoted = "active", archived = "ignored" }
       local hud = require("rummy.hud")
       for _, entry in ipairs(result) do
-        local vis = state_map[entry.state]
+        local vis = fidelity_map[entry.fidelity]
         if vis then
           local path = entry.path
           for _, buf in ipairs(vim.api.nvim_list_bufs()) do
@@ -80,18 +70,24 @@ M.handle_response = function(req_meta, result)
       end
       redraw_statusline()
     end)
-  elseif method == "GET" or method == "STORE" then
-    -- fire-and-forget confirmations
-  elseif result.status then
-    log("STATUS: " .. tostring(result.status))
-    local run = result.run or state.get_current_run()
+  elseif method == "SET" or method == "GET" or method == "RM"
+      or method == "CP" or method == "MV" or method == "UPDATE"
+      or method == "FILE/CONSTRAINT" or method == "FILE/DROP" then
+    -- Primitives + file/* are fire-and-forget from dispatch's POV.
+    -- Side effects are observed through run/state notifications.
+  elseif result.status and result.run then
+    -- Generic status response for a specific run. No fallback if
+    -- result.run is absent — we refuse to guess which run a status
+    -- applies to.
+    log("STATUS: " .. tostring(result.status) .. " run=" .. tostring(result.run))
+    local run = result.run
     if type(result.status) == "number" then
       state.set_run_status(run, result.status)
       if result.turn then state.set_run_turn(run, result.turn) end
       vim.schedule(function()
         redraw_statusline()
         local run_tab = require("rummy.run_tab")
-        if result.status >= 400 and run then
+        if result.status >= 400 then
           local turn_id = result.turn or result.sequence
           local msg = string.format("Error %d (Turn %s)", result.status, tostring(turn_id))
           run_tab.append_history(run, {
@@ -218,12 +214,9 @@ M.handle_error = function(payload)
     if tostring(payload.error.message):match("Connection") then
       require("rummy.transport").reset_connection()
     end
-    local run = state.get_current_run()
-    if run then
-      state.set_run_status(run, 500)
-      state.set_run_status_text(run, tostring(payload.error.message))
-    end
-    local msg = state.get_model_display(run) .. " Error: " .. tostring(payload.error.message)
+    -- Transport-level errors aren't bound to a specific run. Show the
+    -- error globally; don't stamp it onto some arbitrary run alias.
+    local msg = "Rummy Error: " .. tostring(payload.error.message)
     require("rummy.hud").show("✗ " .. msg)
     safe_echo(msg, "ErrorMsg")
     redraw_statusline()
@@ -232,6 +225,10 @@ end
 
 M.handle_run_proposal = function(params)
   local run = params.run
+  if not run then
+    log("PROPOSAL without run — dropping payload")
+    return
+  end
 
   local proposed = params.proposed or {}
   for _, item in ipairs(proposed) do
@@ -239,7 +236,7 @@ M.handle_run_proposal = function(params)
       local ok, parsed = pcall(vim.json.decode, item.attributes)
       if ok then item.attributes = parsed end
     end
-    require("rummy.resolve").process(run or state.get_current_run(), item)
+    require("rummy.resolve").process(run, item)
   end
 
   if #proposed > 0 then

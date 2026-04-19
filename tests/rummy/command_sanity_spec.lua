@@ -19,8 +19,9 @@ local function install_mocks()
     table.insert(sent, { method = method, params = params })
     if callback then
       local mock_result = {}
-      if method == "startRun" then
-        mock_result = { run = (params.model or "test") .. "_mock_run" }
+      -- 2.0.0: anonymous-start `set run://` returns the synthesized alias.
+      if method == "set" and params and params.path == "run://" then
+        mock_result = { alias = (params.attributes and params.attributes.model or "test") .. "_mock_run" }
       end
       callback(mock_result)
     end
@@ -66,9 +67,10 @@ describe("command sanity", function()
   before_each(function()
     install_mocks()
     require("rummy.run_tab").close_all()
-    vim.b.rummy_run = nil
-    -- Set a current run so standard ask/act don't trigger model picker
-    client.set_current_run("test_run")
+    -- Buffer-per-run: associate the test buffer with a run so ask/act
+    -- paths don't trigger the picker. No global "current" is involved.
+    vim.b.rummy_run = "test_run"
+    client.set_run_model("test_run", "test_model")
     -- Seed model list so reset/fork can auto-pick via mocked vim.ui.select
     client.get_available_models = function()
       return {{ alias = "test_model", display = "test_model" }}
@@ -101,8 +103,17 @@ describe("command sanity", function()
       assert.are.equals("getEntries", last_sent().method)
     end)
 
-    it("RummyClear resets session without RPC", function()
+    it("RummyClear resolves run and resets session", function()
       assert.has_no.errors(function() vim.cmd("RummyClear") end)
+      -- 2.0.0: cancellation is a set state=cancelled on run://<alias>.
+      local found_cancel = false
+      for _, s in ipairs(sent) do
+        if s.method == "set" and s.params.state == "cancelled"
+            and s.params.path and s.params.path:match("^run://") then
+          found_cancel = true
+        end
+      end
+      assert.is_true(found_cancel, "Expected set state=cancelled on run://")
       assert.is_not_nil(notifications[#notifications].msg:match("cleared"))
     end)
 
@@ -115,133 +126,138 @@ describe("command sanity", function()
     end)
   end)
 
-  -- Pattern-based context commands
-  describe("pattern-based", function()
-    it("RummyActive sends get with run and persist", function()
+  -- File constraint commands — 2.0.0 uses typed file/* RPCs, project-scoped.
+  describe("file constraints", function()
+    it("RummyActive sends file/constraint visibility=active", function()
       vim.cmd("RummyActive src/*.lua")
-      assert.are.equals("get", last_sent().method)
-      assert.are.equals("src/*.lua", last_sent().params.path)
-      assert.are.equals("test_run", last_sent().params.run)
-      assert.is_true(last_sent().params.persist)
+      assert.are.equals("file/constraint", last_sent().method)
+      assert.are.equals("src/*.lua", last_sent().params.pattern)
+      assert.are.equals("active", last_sent().params.visibility)
     end)
 
-    it("RummyReadOnly sends get with run, persist, and readonly", function()
+    it("RummyReadOnly sends file/constraint visibility=readonly", function()
       vim.cmd("RummyReadOnly README.md")
-      assert.are.equals("get", last_sent().method)
-      assert.are.equals("README.md", last_sent().params.path)
-      assert.are.equals("test_run", last_sent().params.run)
-      assert.is_true(last_sent().params.persist)
-      assert.is_true(last_sent().params.readonly)
+      assert.are.equals("file/constraint", last_sent().method)
+      assert.are.equals("README.md", last_sent().params.pattern)
+      assert.are.equals("readonly", last_sent().params.visibility)
     end)
 
-    it("RummyIgnore sends store with run, persist, and ignore", function()
+    it("RummyIgnore sends file/constraint visibility=ignore", function()
       vim.cmd("RummyIgnore .env")
-      assert.are.equals("store", last_sent().method)
-      assert.are.equals(".env", last_sent().params.path)
-      assert.are.equals("test_run", last_sent().params.run)
-      assert.is_true(last_sent().params.persist)
-      assert.is_true(last_sent().params.ignore)
+      assert.are.equals("file/constraint", last_sent().method)
+      assert.are.equals(".env", last_sent().params.pattern)
+      assert.are.equals("ignore", last_sent().params.visibility)
     end)
 
-    it("RummyDrop sends store with persist and clear", function()
+    it("RummyDrop sends file/drop", function()
       vim.cmd("RummyDrop src/old/**")
-      assert.are.equals("store", last_sent().method)
-      assert.are.equals("src/old/**", last_sent().params.path)
-      assert.is_true(last_sent().params.persist)
-      assert.is_true(last_sent().params.clear)
+      assert.are.equals("file/drop", last_sent().method)
+      assert.are.equals("src/old/**", last_sent().params.pattern)
     end)
 
-    it("RummyStatus sends getEntries with pattern", function()
+    it("RummyStatus sends getEntries with run, pattern, scheme", function()
       vim.cmd("RummyStatus init.lua")
       assert.are.equals("getEntries", last_sent().method)
+      assert.are.equals("test_run", last_sent().params.run)
+      assert.are.equals("file", last_sent().params.scheme)
       assert.is_not_nil(last_sent().params.pattern)
     end)
   end)
 
-  -- Ask/Act variants
+  -- Ask/Act variants — 2.0.0 is `set run://<alias>` with mode in attributes.
+  local function assert_run_set(mode, opts)
+    local msg = last_sent()
+    assert.are.equals("set", msg.method)
+    assert.is_not_nil(msg.params.path:match("^run://"))
+    assert.are.equals(mode, msg.params.attributes.mode)
+    if opts and opts.body then
+      assert.are.equals(opts.body, msg.params.body)
+    end
+    if opts and opts.noRepo then
+      assert.is_true(msg.params.attributes.noRepo)
+    end
+    if opts and opts.fork then
+      assert.is_true(msg.params.attributes.fork)
+    end
+  end
+
+  local function assert_has_anonymous_start()
+    local found = false
+    for _, s in ipairs(sent) do
+      if s.method == "set" and s.params.path == "run://" then
+        found = true
+      end
+    end
+    assert.is_true(found, "Expected anonymous set run:// (new-run start)")
+  end
+
   describe("ask/act variants", function()
-    it("RummyAsk sends ask with prompt", function()
+    it("RummyAsk sends set mode=ask with prompt in body", function()
       vim.cmd("RummyAsk hello world")
-      assert.are.equals("ask", last_sent().method)
-      assert.are.equals("hello world", last_sent().params.prompt)
+      assert_run_set("ask", { body = "hello world" })
     end)
 
-    it("RummyAskNew creates new run then sends ask", function()
+    it("RummyAskNew creates new run then sends set mode=ask", function()
       vim.cmd("RummyAskNew hello")
-      -- startRun is sent first, then ask
-      local found_start = false
-      for _, s in ipairs(sent) do
-        if s.method == "startRun" then found_start = true end
-      end
-      assert.is_true(found_start, "Expected startRun call")
-      assert.are.equals("ask", last_sent().method)
+      assert_has_anonymous_start()
+      assert_run_set("ask", { body = "hello" })
     end)
 
-    it("RummyAskDumb sends ask with noRepo", function()
+    it("RummyAskDumb sends set mode=ask with noRepo", function()
       vim.cmd("RummyAskDumb hello")
-      assert.are.equals("ask", last_sent().method)
-      assert.is_true(last_sent().params.noRepo)
+      assert_run_set("ask", { noRepo = true })
     end)
 
-    it("RummyAskFork sends ask with fork", function()
+    it("RummyAskFork sends set mode=ask with fork", function()
       vim.cmd("RummyAskFork hello")
-      assert.are.equals("ask", last_sent().method)
-      assert.is_true(last_sent().params.fork)
+      assert_run_set("ask", { fork = true })
     end)
 
-    it("RummyAct sends act with prompt", function()
+    it("RummyAct sends set mode=act with prompt in body", function()
       vim.cmd("RummyAct fix the bug")
-      assert.are.equals("act", last_sent().method)
-      assert.are.equals("fix the bug", last_sent().params.prompt)
+      assert_run_set("act", { body = "fix the bug" })
     end)
 
-    it("RummyActNew creates new run then sends act", function()
+    it("RummyActNew creates new run then sends set mode=act", function()
       vim.cmd("RummyActNew fix")
-      local found_start = false
-      for _, s in ipairs(sent) do
-        if s.method == "startRun" then found_start = true end
-      end
-      assert.is_true(found_start, "Expected startRun call")
-      assert.are.equals("act", last_sent().method)
+      assert_has_anonymous_start()
+      assert_run_set("act", { body = "fix" })
     end)
 
-    it("RummyActDumb sends act with noRepo", function()
+    it("RummyActDumb sends set mode=act with noRepo", function()
       vim.cmd("RummyActDumb fix")
-      assert.are.equals("act", last_sent().method)
-      assert.is_true(last_sent().params.noRepo)
+      assert_run_set("act", { noRepo = true })
     end)
 
-    it("RummyActFork sends act with fork", function()
+    it("RummyActFork sends set mode=act with fork", function()
       vim.cmd("RummyActFork fix")
-      assert.are.equals("act", last_sent().method)
-      assert.is_true(last_sent().params.fork)
+      assert_run_set("act", { fork = true })
     end)
 
-    it("RummyFork sends act with fork", function()
+    it("RummyFork sends set mode=act with fork", function()
       vim.cmd("RummyFork fix")
-      assert.are.equals("act", last_sent().method)
-      assert.is_true(last_sent().params.fork)
+      assert_run_set("act", { fork = true })
     end)
 
-    it("RummyAsk! sends ask with noRepo via bang", function()
+    it("RummyAsk! sends set mode=ask with noRepo via bang", function()
       vim.cmd("RummyAsk! hello")
-      assert.are.equals("ask", last_sent().method)
-      assert.is_true(last_sent().params.noRepo)
+      assert_run_set("ask", { noRepo = true })
     end)
 
-    it("RummyAct! sends act with noRepo via bang", function()
+    it("RummyAct! sends set mode=act with noRepo via bang", function()
       vim.cmd("RummyAct! fix")
-      assert.are.equals("act", last_sent().method)
-      assert.is_true(last_sent().params.noRepo)
+      assert_run_set("act", { noRepo = true })
     end)
   end)
 
   -- Run + Test commands
   describe("run and test", function()
-    it("RummyRun executes command and sends act via input callback", function()
+    it("RummyRun executes command and sends set mode=act via input callback", function()
       vim.cmd("RummyRun echo hello")
-      assert.are.equals("act", last_sent().method)
-      assert.is_not_nil(last_sent().params.prompt:match("selection"))
+      local msg = last_sent()
+      assert.are.equals("set", msg.method)
+      assert.are.equals("act", msg.params.attributes.mode)
+      assert.is_not_nil(msg.params.body:match("selection"))
     end)
 
     it("RummyTest with args sets command", function()
@@ -254,16 +270,20 @@ describe("command sanity", function()
       vim.cmd("RummyTest make test")
       sent = {}
       vim.cmd("RummyTest")
-      assert.are.equals("act", last_sent().method)
-      assert.is_not_nil(last_sent().params.prompt:match("make test"))
+      local msg = last_sent()
+      assert.are.equals("set", msg.method)
+      assert.are.equals("act", msg.params.attributes.mode)
+      assert.is_not_nil(msg.params.body:match("make test"))
     end)
 
     it("RummyTestAuto runs and auto-sends without prompt", function()
       vim.cmd("RummyTest make test")
       sent = {}
       vim.cmd("RummyTestAuto")
-      assert.are.equals("act", last_sent().method)
-      assert.is_not_nil(last_sent().params.prompt:match("make test"))
+      local msg = last_sent()
+      assert.are.equals("set", msg.method)
+      assert.are.equals("act", msg.params.attributes.mode)
+      assert.is_not_nil(msg.params.body:match("make test"))
     end)
 
     it("RummyTest with no saved command warns", function()
@@ -300,12 +320,15 @@ describe("command sanity", function()
 
       assert.are.equals("Sonnet 4", picked_items[1])
       assert.are.equals("Opus 4", picked_items[2])
-      -- Has current run, so should hot-swap via run/config
-      local found_config = false
+      -- 2.0.0: hot-swap is a body-less set on run://<alias> with model in attrs.
+      local found_swap = false
       for _, s in ipairs(sent) do
-        if s.method == "run/config" and s.params.model then found_config = true end
+        if s.method == "set" and s.params.path and s.params.path:match("^run://")
+            and s.params.attributes and s.params.attributes.model then
+          found_swap = true
+        end
       end
-      assert.is_true(found_config, "Expected run/config call with model")
+      assert.is_true(found_swap, "Expected set on run:// with model attribute")
 
       client.get_available_models = original_get
     end)
@@ -322,9 +345,11 @@ describe("command sanity", function()
         run = "run-err-1",
       })
 
-      assert.are.equals("run/resolve", last_sent().method)
-      assert.are.equals("reject", last_sent().params.resolution.action)
-      assert.are.equals("/:edit/77", last_sent().params.resolution.path)
+      -- 2.0.0: rejection is a set state=cancelled on the proposal entry.
+      local msg = last_sent()
+      assert.are.equals("set", msg.method)
+      assert.are.equals("cancelled", msg.params.state)
+      assert.are.equals("/:edit/77", msg.params.path)
     end)
 
     it("auto-rejects findings with nil patch regardless of other fields", function()
@@ -336,9 +361,10 @@ describe("command sanity", function()
         run = "run-err-3",
       })
 
-      assert.are.equals("run/resolve", last_sent().method)
-      assert.are.equals("reject", last_sent().params.resolution.action)
-      assert.are.equals("/:edit/78", last_sent().params.resolution.path)
+      local msg = last_sent()
+      assert.are.equals("set", msg.method)
+      assert.are.equals("cancelled", msg.params.state)
+      assert.are.equals("/:edit/78", msg.params.path)
     end)
 
     it("does not queue null-patch findings for diff display", function()
@@ -373,13 +399,11 @@ describe("command sanity", function()
     end)
 
     it("RummyStop aborts pending diffs and stops", function()
-      local original_get_run = client.get_current_run
-      client.get_current_run = function() return "test-run-123" end
+      -- Buffer-per-run: RummyStop acts on this buffer's associated run.
+      vim.b.rummy_run = "test-run-123"
 
       assert.has_no.errors(function() vim.cmd("RummyStop") end)
       assert.is_not_nil(notifications[#notifications].msg:match("Stopped"))
-
-      client.get_current_run = original_get_run
     end)
 
     it("RummyYolo toggles yolo mode", function()
@@ -399,23 +423,29 @@ describe("command sanity", function()
       assert.is_not_nil(notifications[#notifications].msg:match("a%-zA%-Z0%-9_"))
     end)
 
-    it("RummyRename sends run/rename RPC", function()
-      local original = client.get_current_run
-      client.get_current_run = function() return "old_run" end
+    it("RummyRename sends mv on run:// entries for this buffer's run", function()
+      vim.b.rummy_run = "old_run"
 
       vim.cmd("RummyRename new_name")
-      assert.are.equals("run/rename", last_sent().method)
-      assert.are.equals("old_run", last_sent().params.run)
-      assert.are.equals("new_name", last_sent().params.name)
-
-      client.get_current_run = original
+      -- 2.0.0: rename is an mv between run://<old> and run://<new>.
+      local msg = last_sent()
+      assert.are.equals("mv", msg.method)
+      assert.are.equals("old_run", msg.params.run)
+      assert.are.equals("run://old_run", msg.params.from)
+      assert.are.equals("run://new_name", msg.params.to)
     end)
 
-    it("RummyRuns resolves to current run when one exists", function()
-      -- With current_run set, resolve_run_then short-circuits
+    it("RummyRuns picker sends getRuns", function()
+      -- RummyRuns unconditionally shows the picker. Prove the RPC goes out.
+      local called = false
+      for _, s in ipairs(sent) do
+        if s.method == "getRuns" then called = true end
+      end
       vim.cmd("RummyRuns")
-      -- No getRuns sent — existing run used directly
-      assert.is_not_nil(require("rummy.client").get_current_run())
+      for _, s in ipairs(sent) do
+        if s.method == "getRuns" then called = true end
+      end
+      assert.is_true(called, "Expected getRuns to have been sent")
     end)
   end)
 
@@ -430,49 +460,39 @@ describe("command sanity", function()
 
     it("AI with text defaults to ask", function()
       vim.cmd("AI hello there")
-      assert.are.equals("ask", last_sent().method)
+      assert_run_set("ask")
     end)
 
     it("AI ? routes to ask", function()
       vim.cmd("AI ? what is this")
-      assert.are.equals("ask", last_sent().method)
+      assert_run_set("ask")
     end)
 
     it("AI : routes to act", function()
       vim.cmd("AI : fix this")
-      assert.are.equals("act", last_sent().method)
+      assert_run_set("act")
     end)
 
     it("AI ?? routes to ask with new run", function()
       vim.cmd("AI ?? fresh start")
-      local found_start = false
-      for _, s in ipairs(sent) do
-        if s.method == "startRun" then found_start = true end
-      end
-      assert.is_true(found_start, "Expected startRun call")
-      assert.are.equals("ask", last_sent().method)
+      assert_has_anonymous_start()
+      assert_run_set("ask")
     end)
 
     it("AI :: routes to act with new run", function()
       vim.cmd("AI :: fresh fix")
-      local found_start = false
-      for _, s in ipairs(sent) do
-        if s.method == "startRun" then found_start = true end
-      end
-      assert.is_true(found_start, "Expected startRun call")
-      assert.are.equals("act", last_sent().method)
+      assert_has_anonymous_start()
+      assert_run_set("act")
     end)
 
     it("AI ??? routes to ask with noRepo", function()
       vim.cmd("AI ??? bare question")
-      assert.are.equals("ask", last_sent().method)
-      assert.is_true(last_sent().params.noRepo)
+      assert_run_set("ask", { noRepo = true })
     end)
 
     it("AI ???? routes to ask with fork", function()
       vim.cmd("AI ???? branched question")
-      assert.are.equals("ask", last_sent().method)
-      assert.is_true(last_sent().params.fork)
+      assert_run_set("ask", { fork = true })
     end)
 
     it("AI /ping routes to RummyPing", function()
@@ -490,58 +510,47 @@ describe("command sanity", function()
       assert.is_not_nil(notifications[#notifications].msg:match("Stopped"))
     end)
 
-    it("AI ... sends run/inject when run is active", function()
-      local original = client.get_current_run
-      client.get_current_run = function() return "test_run" end
+    it("AI ... injects message via body-only set on this buffer's run", function()
+      vim.b.rummy_run = "test_run"
 
       vim.cmd("AI ... fix the tests too")
-      assert.are.equals("run/inject", last_sent().method)
-      assert.are.equals("test_run", last_sent().params.run)
-      assert.are.equals("fix the tests too", last_sent().params.message)
-
-      client.get_current_run = original
+      -- 2.0.0: inject is a body-only set on run://<alias>.
+      local msg = last_sent()
+      assert.are.equals("set", msg.method)
+      assert.are.equals("run://test_run", msg.params.path)
+      assert.are.equals("fix the tests too", msg.params.body)
     end)
 
-    it("AI ... warns when no active run", function()
-      local original = client.get_current_run
-      client.get_current_run = function() return nil end
+    it("AI ... warns when this buffer has no run", function()
+      vim.b.rummy_run = nil
 
       vim.cmd("AI ... some message")
       assert.is_not_nil(notifications[#notifications].msg:match("No active run"))
-
-      client.get_current_run = original
     end)
   end)
 
   -- Buffer→run association (S-2.2, S-2.5)
   describe("buffer run association", function()
-    it("vim.b.rummy_run is used by active_run", function()
-      local original = client.get_current_run
-      client.get_current_run = function() return "global_run" end
+    it("vim.b.rummy_run is the authoritative source for active_run", function()
       vim.b.rummy_run = "buffer_run"
 
-      -- BTW inject uses active_run() — should prefer vim.b.rummy_run
+      -- AI ... targets the buffer-local run via set run://<buffer_run>.
       vim.cmd("AI ... test message")
       local msg = last_sent()
-      assert.are.equals("run/inject", msg.method)
-      assert.are.equals("buffer_run", msg.params.run)
-
-      vim.b.rummy_run = nil
-      client.get_current_run = original
+      assert.are.equals("set", msg.method)
+      assert.are.equals("run://buffer_run", msg.params.path)
+      assert.are.equals("test message", msg.params.body)
     end)
 
-    it("commands target buffer run over global run", function()
-      local original = client.get_current_run
-      client.get_current_run = function() return "global_run" end
+    it("file/constraint is project-scoped (no run param)", function()
       vim.b.rummy_run = "buffer_run"
 
       vim.cmd("RummyActive")
+      -- file/constraint is a project-level overlay. No run param at all.
       local msg = last_sent()
-      assert.are.equals("get", msg.method)
-      assert.are.equals("buffer_run", msg.params.run)
-
-      vim.b.rummy_run = nil
-      client.get_current_run = original
+      assert.are.equals("file/constraint", msg.method)
+      assert.are.equals("active", msg.params.visibility)
+      assert.is_nil(msg.params.run)
     end)
 
     it("directory write guard prevents writing to directories", function()

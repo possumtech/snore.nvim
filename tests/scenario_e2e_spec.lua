@@ -46,12 +46,19 @@ describe("scenarios", function()
 
     originals.send = client.send
     client.send = function(method, params, ...)
-      if method == "run/resolve" and params and params.resolution then
-        table.insert(resolved, {
-          path = params.resolution.path,
-          action = params.resolution.action,
-          output = params.resolution.output,
-        })
+      -- 2.0.0: proposal resolutions are a `set` with a state transition
+      -- on the proposal entry. resolved→accept, cancelled→reject.
+      if method == "set" and params and params.state
+          and params.path and not params.path:match("^run://") then
+        local action_map = { resolved = "accept", cancelled = "reject", failed = "error" }
+        local action = action_map[params.state]
+        if action then
+          table.insert(resolved, {
+            path = params.path,
+            action = action,
+            output = params.body,
+          })
+        end
       end
       return originals.send(method, params, ...)
     end
@@ -75,7 +82,9 @@ describe("scenarios", function()
   local function wait_for_completed(timeout_ms)
     timeout_ms = timeout_ms or 30000
     return vim.wait(timeout_ms, function()
-      return client.get_run_status() == 200
+      local run = vim.b.rummy_run
+      if not run then return false end
+      return client.get_run_status(run) == 200
     end, 200)
   end
 
@@ -84,10 +93,11 @@ describe("scenarios", function()
     vim.cmd("RummyAsk! What is 2+2? One word answer.")
     assert.is_true(wait_for_completed(), "Run should complete")
 
-    assert.is_not_nil(client.get_current_run())
-    assert.is_not_nil(client.get_run_status_text())
+    local run = vim.b.rummy_run
+    assert.is_not_nil(run)
+    assert.is_not_nil(client.get_run_status_text(run))
 
-    local tokens_in, tokens_out = client.get_run_tokens()
+    local tokens_in, tokens_out = client.get_run_tokens(run)
     assert.is_true(tokens_in > 0, "Should have prompt tokens")
     assert.is_true(tokens_out > 0, "Should have completion tokens")
 
@@ -118,9 +128,11 @@ describe("scenarios", function()
   it("S3: rejected edit sends reject resolution", function()
     diff.push = function(params)
       diff_pushed = true
-      client.send("run/resolve", {
-        run = params.run or client.get_current_run(),
-        resolution = { path = params.key, action = "reject" },
+      -- 2.0.0: reject is a set state=cancelled on the proposal entry.
+      client.send("set", {
+        run = params.run or vim.b.rummy_run,
+        path = params.key,
+        state = "cancelled",
       })
     end
 
@@ -160,15 +172,15 @@ describe("scenarios", function()
     vim.cmd("RummyAsk! Remember the number 42.")
     assert.is_true(wait_for_completed(), "First ask should complete")
 
-    local first_run = client.get_current_run()
-    local tokens_after_first, _ = client.get_run_tokens()
+    local first_run = vim.b.rummy_run
+    local tokens_after_first, _ = client.get_run_tokens(first_run)
 
     vim.cmd("RummyAsk What number did I ask you to remember?")
     assert.is_true(wait_for_completed(), "Second ask should complete")
     vim.wait(1000, function() return false end)
 
-    assert.are.equals(first_run, client.get_current_run(), "Same run")
-    local tokens_after_second, _ = client.get_run_tokens()
+    assert.are.equals(first_run, vim.b.rummy_run, "Same run")
+    local tokens_after_second, _ = client.get_run_tokens(first_run)
     assert.is_true(tokens_after_second >= tokens_after_first, "Tokens should not decrease")
   end)
 
@@ -181,7 +193,7 @@ describe("scenarios", function()
     vim.cmd("RummyAct! Add a comment '# yolo s6' to the end of AGENTS.md")
     wait_for_completed(45000)
 
-    assert.is_not_nil(client.get_current_run())
+    assert.is_not_nil(vim.b.rummy_run)
     for _, res in ipairs(resolved) do
       assert.are.equals("accept", res.action, "Yolo should only produce accept")
     end
@@ -192,11 +204,11 @@ describe("scenarios", function()
     vim.cmd("RummyAsk! Say hello")
     assert.is_true(wait_for_completed())
 
-    local run = client.get_current_run()
+    local run = vim.b.rummy_run
     assert.is_not_nil(run)
 
     vim.cmd("RummyRename scenario_test")
-    vim.wait(2000, function() return client.get_current_run() == "scenario_test" end, 100)
-    assert.are.equals("scenario_test", client.get_current_run())
+    vim.wait(2000, function() return vim.b.rummy_run == "scenario_test" end, 100)
+    assert.are.equals("scenario_test", vim.b.rummy_run)
   end)
 end)
