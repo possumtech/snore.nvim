@@ -33,8 +33,6 @@ local function format_tokens(n)
   return tostring(n)
 end
 
-M.mark_dirty = function() end
-
 M.setup_highlights = function()
   local hl = function(name, opts)
     opts.default = true
@@ -92,12 +90,15 @@ M.text = function()
   local cost = state.get_run_cost(run)
   table.insert(parts, "$" .. string.format("%.4f", cost or 0))
 
-  local ctx_max = state.get_context_max(run)
-  local ctx_eff = state.get_context_effective(run) or ctx_max
-  local ctx_used = state.get_turn_tokens(run) or 0
-  if ctx_eff and ctx_eff > 0 then
-    local pct = math.floor(ctx_used / ctx_eff * 100 + 0.5)
-    table.insert(parts, "⊞[" .. pct .. "% of " .. format_tokens(ctx_eff) .. "]")
+  -- Show the same numbers the model sees on the <prompt> tag: tokensFree
+  -- out of the hard ceiling. Matches the 413 trigger and the model's
+  -- budget arithmetic.
+  local ceiling = state.get_budget_ceiling(run)
+  local free = state.get_budget_free(run)
+  if ceiling and ceiling > 0 and free ~= nil then
+    local used = ceiling - free
+    local pct = math.floor(used / ceiling * 100 + 0.5)
+    table.insert(parts, "⊞[" .. pct .. "% of " .. format_tokens(ceiling) .. "]")
   else
     table.insert(parts, "⊞[0%]")
   end

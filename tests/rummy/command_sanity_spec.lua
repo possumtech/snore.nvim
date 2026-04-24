@@ -333,8 +333,8 @@ describe("command sanity", function()
   end)
 
   -- Diff push error handling (new contract: key, tool, accept/reject)
-  describe("diff error findings", function()
-    it("auto-rejects findings with null patch", function()
+  describe("diff error proposals", function()
+    it("auto-rejects proposals with null patch", function()
       diff.push({
         key = "/:edit/77",
         tool = "edit",
@@ -350,7 +350,7 @@ describe("command sanity", function()
       assert.are.equals("/:edit/77", msg.params.path)
     end)
 
-    it("auto-rejects findings with nil patch regardless of other fields", function()
+    it("auto-rejects proposals with nil patch regardless of other fields", function()
       diff.push({
         key = "/:edit/78",
         tool = "edit",
@@ -365,7 +365,7 @@ describe("command sanity", function()
       assert.are.equals("/:edit/78", msg.params.path)
     end)
 
-    it("does not queue null-patch findings for diff display", function()
+    it("does not queue null-patch proposals for diff display", function()
       local count_before = diff.pending_count()
       diff.push({
         key = "/:edit/88",
@@ -551,7 +551,7 @@ describe("command sanity", function()
 
     it("directory write guard prevents writing to directories", function()
       local diff_mod = require("rummy.diff")
-      -- Push a finding with file = "." which resolves to a directory
+      -- Push a proposal with file = "." which resolves to a directory
       assert.has_no.errors(function()
         diff_mod.push({
           key = "set://.",

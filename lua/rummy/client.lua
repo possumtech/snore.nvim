@@ -48,8 +48,7 @@ M.notify = function(msg, level, run)
   state.mark_interacted()
   local prefix = state.get_model_display(run)
   vim.notify(prefix .. ": " .. msg, level or vim.log.levels.INFO)
-  require("rummy.statusline").mark_dirty()
-  vim.cmd("redrawstatus")
+  vim.cmd("redrawstatus! | redrawtabline")
 end
 
 local function set_run_attrs(run, attrs)
@@ -111,7 +110,7 @@ vim.api.nvim_create_autocmd("VimLeavePre", {
 -- overlay (active / read_only / ignore / unconstrained). Constraints
 -- are project-scoped, so getConstraints returns the entire overlay in
 -- one call and we pattern-match client-side. getEntries would only
--- give us per-run fidelity, which isn't the right signal for this HUD.
+-- give us per-run visibility, which isn't the right signal for this HUD.
 vim.api.nvim_create_autocmd("BufEnter", {
   group = augroup,
   callback = function()

@@ -20,7 +20,7 @@ local hidden = {
 }
 
 -- Noisy attributes to exclude
-local attr_blacklist = { merge = true, patch = true }
+local attr_blacklist = { merge = true, patch = true, action = true }
 
 -- ── Fold expression ─────────────────────────────────────────────────
 
@@ -64,12 +64,21 @@ local function parse_attributes(raw)
 end
 
 local function format_entry(entry)
-  local scheme = entry.tool or (entry.path and entry.path:match("^(.-)://")) or "?"
+  local parsed = parse_attributes(entry.attributes) or {}
+  -- Log entries carry attributes.action as the tag name; everything else
+  -- identifies via its path scheme. Bare file paths → "file".
+  local scheme
+  if entry.path and entry.path:sub(1, 6) == "log://" then
+    scheme = parsed.action
+  elseif entry.path and entry.path:match("://") then
+    scheme = entry.path:match("^(.-)://")
+  else
+    scheme = "file"
+  end
   if hidden[scheme] then return nil end
 
   local body = entry.body or ""
   local status = entry.status
-  local parsed = parse_attributes(entry.attributes)
 
   -- Build XML attribute string from all entry attributes
   local attrs = ""

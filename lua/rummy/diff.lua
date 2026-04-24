@@ -1,4 +1,4 @@
--- Diff finding resolution engine.
+-- Diff proposal resolution engine.
 --
 -- Protocol:
 --   1. proposed[] items with tool=set arrive in run/state.
@@ -12,7 +12,7 @@ local client = require("rummy.client")
 local patch_mod = require("rummy.patch")
 local cfg = require("rummy.config")
 
-local pending = {}     -- array of finding objects from editor/diff
+local pending = {}     -- array of proposal objects from editor/diff
 local current_idx = 0
 local orig_buf = nil   -- scratch buffer with disk content (left)
 local diff_buf = nil   -- scratch buffer with proposed content (right)
@@ -57,19 +57,19 @@ local function cleanup()
   diff_tab = nil
 end
 
-local function resolve(finding, action)
-  local run = finding.run
+local function resolve(proposal, action)
+  local run = proposal.run
   if not run then
-    log("RESOLVE: finding has no run alias; refusing " .. action)
+    log("RESOLVE: proposal has no run alias; refusing " .. action)
     return
   end
-  log("RESOLVE: path=" .. tostring(finding.key) .. " action=" .. action)
+  log("RESOLVE: path=" .. tostring(proposal.key) .. " action=" .. action)
   local new_state = action == "accept" and "resolved" or "cancelled"
-  client.send("set", { run = run, path = finding.key, state = new_state })
+  client.send("set", { run = run, path = proposal.key, state = new_state })
 end
 
-local function apply_to_file(finding)
-  local file_path = finding.file
+local function apply_to_file(proposal)
+  local file_path = proposal.file
   local abs_path = vim.fn.fnamemodify(file_path, ":p")
 
   local original = ""
@@ -77,7 +77,7 @@ local function apply_to_file(finding)
     original = table.concat(vim.fn.readfile(abs_path), "\n") .. "\n"
   end
 
-  local new_content, err = patch_mod.apply_patch(original, finding.patch)
+  local new_content, err = patch_mod.apply_patch(original, proposal.patch)
   if not new_content then
     log("PATCH FAILED: " .. tostring(err))
     require("rummy.client").notify("Patch failed for " .. file_path .. ": " .. tostring(err), vim.log.levels.ERROR)
@@ -107,8 +107,8 @@ end
 local function show_current()
   cleanup()
   if current_idx < 1 or current_idx > #pending then return end
-  local finding = pending[current_idx]
-  local file_path = finding.file
+  local proposal = pending[current_idx]
+  local file_path = proposal.file
   local abs_path = vim.fn.fnamemodify(file_path, ":p")
 
   -- Read original content
@@ -119,7 +119,7 @@ local function show_current()
 
   -- Apply udiff to get proposed content
   local original_content = table.concat(original_lines, "\n") .. "\n"
-  local new_content, err = patch_mod.apply_patch(original_content, finding.patch)
+  local new_content, err = patch_mod.apply_patch(original_content, proposal.patch)
   local proposed_lines
   if new_content then
     proposed_lines = vim.split(new_content, "\n")
@@ -127,7 +127,7 @@ local function show_current()
       table.remove(proposed_lines)
     end
   else
-    proposed_lines = vim.split(finding.patch or "", "\n")
+    proposed_lines = vim.split(proposal.patch or "", "\n")
     require("rummy.client").notify("Patch preview failed: " .. tostring(err), vim.log.levels.WARN)
   end
 
@@ -135,7 +135,7 @@ local function show_current()
 
   -- Try to open within the run tab; fall back to a new tab
   local run_tab = require("rummy.run_tab")
-  local run_alias = finding.run
+  local run_alias = proposal.run
   local waterfall_win = run_alias and run_tab.get_waterfall_win(run_alias)
 
   if waterfall_win then
@@ -190,38 +190,39 @@ local function advance()
     current_idx = current_idx + 1
     show_current()
   else
+    local run = pending[#pending] and pending[#pending].run
     cleanup()
     pending = {}
     current_idx = 0
-    require("rummy.client").notify("All findings resolved", vim.log.levels.INFO)
+    require("rummy.client").notify("All proposals resolved", vim.log.levels.INFO, run)
   end
 end
 
 -- Called by client.lua when editor/diff notification arrives.
 M.push = function(params)
-  local finding = {
+  local proposal = {
     key = params.key,
     tool = params.tool or "set",
     file = params.file,
     patch = params.patch,
     run = params.run,
   }
-  log("PUSH: key=" .. tostring(finding.key) .. " file=" .. tostring(finding.file))
+  log("PUSH: key=" .. tostring(proposal.key) .. " file=" .. tostring(proposal.file))
 
-  if not finding.patch then
-    log("FINDING REJECTED: no patch")
-    local display = require("rummy.client").get_model_display()
-    vim.api.nvim_echo({{ display .. ": edit rejected — " .. tostring(finding.file), "WarningMsg" }}, false, {})
-    resolve(finding, "reject")
+  if not proposal.patch then
+    log("PROPOSAL REJECTED: no patch")
+    local display = require("rummy.client").get_model_display(proposal.run)
+    vim.api.nvim_echo({{ display .. ": edit rejected — " .. tostring(proposal.file), "WarningMsg" }}, false, {})
+    resolve(proposal, "reject")
     return
   end
 
-  table.insert(pending, finding)
+  table.insert(pending, proposal)
 
   if yolo then
-    local ok = apply_to_file(finding)
-    resolve(finding, ok and "accept" or "reject")
-    require("rummy.client").notify("[yolo] " .. (ok and "Applied" or "Failed") .. " " .. tostring(finding.file))
+    local ok = apply_to_file(proposal)
+    resolve(proposal, ok and "accept" or "reject")
+    require("rummy.client").notify("[yolo] " .. (ok and "Applied" or "Failed") .. " " .. tostring(proposal.file))
     return
   end
 
@@ -229,18 +230,18 @@ M.push = function(params)
     current_idx = 1
     vim.schedule(function() show_current() end)
   else
-    require("rummy.client").notify(string.format("Queued finding (%d pending)", #pending - current_idx + 1))
+    require("rummy.client").notify(string.format("Queued proposal (%d pending)", #pending - current_idx + 1))
   end
 end
 
-local function write_finding(finding, source_buf)
-  if not finding.file or finding.file == "" then
-    require("rummy.client").notify("Cannot write: no file path in finding", vim.log.levels.ERROR)
+local function write_proposal(proposal, source_buf)
+  if not proposal.file or proposal.file == "" then
+    require("rummy.client").notify("Cannot write: no file path in proposal", vim.log.levels.ERROR)
     return
   end
-  local abs_path = vim.fn.fnamemodify(finding.file, ":p")
+  local abs_path = vim.fn.fnamemodify(proposal.file, ":p")
   if vim.fn.isdirectory(abs_path) == 1 then
-    require("rummy.client").notify("Cannot write: path is a directory: " .. finding.file, vim.log.levels.ERROR)
+    require("rummy.client").notify("Cannot write: path is a directory: " .. proposal.file, vim.log.levels.ERROR)
     return
   end
   vim.fn.mkdir(vim.fn.fnamemodify(abs_path, ":h"), "p")
@@ -255,18 +256,18 @@ end
 -- \ay — accept the proposal exactly as the model proposed it
 M.accept = function()
   if current_idx < 1 or current_idx > #pending then
-    require("rummy.client").notify("No pending finding", vim.log.levels.WARN)
+    require("rummy.client").notify("No pending proposal", vim.log.levels.WARN)
     return
   end
-  local finding = pending[current_idx]
+  local proposal = pending[current_idx]
 
   if diff_buf and vim.api.nvim_buf_is_valid(diff_buf) then
-    write_finding(finding, diff_buf)
-    log("ACCEPTED (proposal): " .. finding.file)
-    resolve(finding, "accept")
+    write_proposal(proposal, diff_buf)
+    log("ACCEPTED (proposal): " .. proposal.file)
+    resolve(proposal, "accept")
   else
-    local ok = apply_to_file(finding)
-    resolve(finding, ok and "accept" or "reject")
+    local ok = apply_to_file(proposal)
+    resolve(proposal, ok and "accept" or "reject")
   end
 
   cleanup()
@@ -276,18 +277,18 @@ end
 -- \ae — accept my edits (the left buffer, after do/dp modifications)
 M.accept_edits = function()
   if current_idx < 1 or current_idx > #pending then
-    require("rummy.client").notify("No pending finding", vim.log.levels.WARN)
+    require("rummy.client").notify("No pending proposal", vim.log.levels.WARN)
     return
   end
-  local finding = pending[current_idx]
+  local proposal = pending[current_idx]
 
   if orig_buf and vim.api.nvim_buf_is_valid(orig_buf) then
-    write_finding(finding, orig_buf)
-    log("ACCEPTED (edited): " .. finding.file)
-    resolve(finding, "accept")
+    write_proposal(proposal, orig_buf)
+    log("ACCEPTED (edited): " .. proposal.file)
+    resolve(proposal, "accept")
   else
-    local ok = apply_to_file(finding)
-    resolve(finding, ok and "accept" or "reject")
+    local ok = apply_to_file(proposal)
+    resolve(proposal, ok and "accept" or "reject")
   end
 
   cleanup()
@@ -296,7 +297,7 @@ end
 
 M.reject = function()
   if current_idx < 1 or current_idx > #pending then
-    require("rummy.client").notify("No pending finding", vim.log.levels.WARN)
+    require("rummy.client").notify("No pending proposal", vim.log.levels.WARN)
     return
   end
   -- Scratch buffers are throwaway — just close and resolve
@@ -309,7 +310,7 @@ M.abort = function()
   cleanup()
   pending = {}
   current_idx = 0
-  require("rummy.client").notify("Findings discarded", vim.log.levels.INFO)
+  require("rummy.client").notify("Proposals discarded", vim.log.levels.INFO)
 end
 
 M.next = function()
@@ -317,7 +318,7 @@ M.next = function()
     current_idx = current_idx + 1
     show_current()
   else
-    require("rummy.client").notify("No more findings", vim.log.levels.INFO)
+    require("rummy.client").notify("No more proposals", vim.log.levels.INFO)
   end
 end
 
@@ -326,7 +327,7 @@ M.prev = function()
     current_idx = current_idx - 1
     show_current()
   else
-    require("rummy.client").notify("At first finding", vim.log.levels.INFO)
+    require("rummy.client").notify("At first proposal", vim.log.levels.INFO)
   end
 end
 

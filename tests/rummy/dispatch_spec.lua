@@ -216,9 +216,9 @@ describe("notification dispatch chain", function()
           run = "test_run",
           proposed = {
             {
-              path = "ask_user://1",
-              type = "ask_user",
+              path = "log://turn_1/ask_user/1",
               attributes = {
+                action = "ask_user",
                 question = "Pick a style",
                 options = {
                   { label = "Haiku", description = "Short poem" },
@@ -233,17 +233,17 @@ describe("notification dispatch chain", function()
       assert.is_true(select_called)
     end)
 
-    it("run/proposal with set queues diff finding", function()
+    it("run/proposal with set queues diff proposal", function()
       dispatch({
         method = "run/proposal",
         params = {
           run = "test_run",
           proposed = {
             {
-              path = "set://test.lua",
-              type = "set",
+              path = "log://turn_1/set/test_lua",
               attributes = {
-                file = "test.lua",
+                action = "set",
+                path = "test.lua",
                 patch = "--- a/test.lua\n+++ b/test.lua\n@@ -1,1 +1,1 @@\n-old\n+new\n",
               },
             },
@@ -261,19 +261,17 @@ describe("notification dispatch chain", function()
           run = "test_run",
           proposed = {
             {
-              path = "set://test.lua",
-              type = "set",
-              attributes = { file = "test.lua", patch = vim.NIL },
+              path = "log://turn_1/set/test_lua",
+              attributes = { action = "set", path = "test.lua", patch = vim.NIL },
             },
           },
         },
       })
 
-      -- 2.0.0: rejection is a set with state=cancelled on the proposal entry.
       local msg = last_sent()
       assert.are.equals("set", msg.method)
       assert.are.equals("cancelled", msg.params.state)
-      assert.are.equals("set://test.lua", msg.params.path)
+      assert.are.equals("log://turn_1/set/test_lua", msg.params.path)
     end)
 
     it("run/proposal with env triggers command execution", function()
@@ -289,16 +287,14 @@ describe("notification dispatch chain", function()
           run = "test_run",
           proposed = {
             {
-              path = "env://1",
-              type = "env",
-              attributes = { command = "echo hello" },
+              path = "log://turn_1/env/1",
+              attributes = { action = "env", command = "echo hello" },
             },
           },
         },
       })
 
       local msg = last_sent()
-      -- 2.0.0: acceptance is a set with state=resolved on the proposal entry.
       assert.are.equals("set", msg.method)
       assert.are.equals("resolved", msg.params.state)
     end)
@@ -335,6 +331,99 @@ describe("notification dispatch chain", function()
       assert.are.equals(200, state.get_run_status(RUN))
     end)
 
+    -- Winbar was only ever updated from run/progress. A terminal
+    -- run/state left it showing the last ◉/◌ icon, giving the
+    -- "still waiting" appearance even after the run hit 499/200.
+    it("terminal run/state refreshes the run-tab winbar", function()
+      local run_tab = require("rummy.run_tab")
+      local calls = {}
+      local orig = run_tab.update_status
+      run_tab.update_status = function(alias, status, turn)
+        table.insert(calls, { alias = alias, status = status, turn = turn })
+      end
+      dispatch({
+        method = "run/state",
+        params = make_state({ status = 499, turn = 23 }),
+      })
+      run_tab.update_status = orig
+      assert.is_true(#calls >= 1, "run_tab.update_status called at least once")
+      local last = calls[#calls]
+      assert.are.equals(RUN, last.alias)
+      assert.are.equals(499, last.status)
+      assert.are.equals(23, last.turn)
+    end)
+
+    it("mid-turn run/state also refreshes the winbar (keeps it authoritative)", function()
+      local run_tab = require("rummy.run_tab")
+      local calls = {}
+      local orig = run_tab.update_status
+      run_tab.update_status = function(alias, status, turn)
+        table.insert(calls, { alias = alias, status = status, turn = turn })
+      end
+      dispatch({
+        method = "run/state",
+        params = make_state({ status = 102, turn = 5 }),
+      })
+      run_tab.update_status = orig
+      assert.is_true(#calls >= 1)
+      assert.are.equals(102, calls[#calls].status)
+    end)
+
+    -- After terminal, iterating history and re-echoing every <update>
+    -- body to the HUD leaves the final HUD line as "◉ Searching for…"
+    -- — an active-looking prefix on stale text. Skip the echo loop on
+    -- terminal states; close_document + statusline ✗ are sufficient.
+    it("terminal run/state does not re-echo history updates to HUD", function()
+      local hud = require("rummy.hud")
+      local shown = {}
+      local orig = hud.show
+      hud.show = function(text) table.insert(shown, text) end
+      dispatch({
+        method = "run/state",
+        params = make_state({
+          status = 499,
+          turn = 23,
+          history = {
+            { attributes = { action = "update" }, body = "Searching for lakes in Orange County, Indiana" },
+            { attributes = { action = "update" }, body = "Searching more" },
+          },
+        }),
+      })
+      hud.show = orig
+      for _, text in ipairs(shown) do
+        assert.is_nil(
+          text:match("^◉ "),
+          "no '◉ ...' active-looking HUD line on terminal; got: " .. tostring(text)
+        )
+      end
+    end)
+
+    it("mid-turn run/state DOES echo history updates to HUD (existing behavior preserved)", function()
+      local hud = require("rummy.hud")
+      local shown = {}
+      local orig = hud.show
+      hud.show = function(text) table.insert(shown, text) end
+      dispatch({
+        method = "run/state",
+        params = make_state({
+          status = 102,
+          turn = 5,
+          history = {
+            { attributes = { action = "update" }, body = "Searching for rivers" },
+          },
+        }),
+      })
+      hud.show = orig
+      local found = false
+      for _, text in ipairs(shown) do
+        if text:match("^◉ ") then
+          found = true
+          break
+        end
+      end
+      assert.is_true(found, "mid-turn still echoes update HUD so active progress reads correctly")
+    end)
+
     it("run/proposal parses JSON string attributes", function()
       dispatch({
         method = "run/proposal",
@@ -342,26 +431,8 @@ describe("notification dispatch chain", function()
           run = "test_run",
           proposed = {
             {
-              path = "set://test.lua",
-              type = "set",
-              attributes = '{"file":"test.lua","patch":"--- a/test.lua\\n+++ b/test.lua\\n@@ -1,1 +1,1 @@\\n-old\\n+new\\n"}',
-            },
-          },
-        },
-      })
-      assert.is_true(diff.pending_count() > 0)
-    end)
-
-    it("file path extracted from scheme URL when meta.file missing", function()
-      dispatch({
-        method = "run/proposal",
-        params = {
-          run = "test_run",
-          proposed = {
-            {
-              path = "set://src/foo.lua",
-              type = "set",
-              attributes = { patch = "--- a/src/foo.lua\n+++ b/src/foo.lua\n@@ -1,1 +1,1 @@\n-old\n+new\n" },
+              path = "log://turn_1/set/json_test",
+              attributes = '{"action":"set","path":"test.lua","patch":"--- a/test.lua\\n+++ b/test.lua\\n@@ -1,1 +1,1 @@\\n-old\\n+new\\n"}',
             },
           },
         },

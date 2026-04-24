@@ -9,8 +9,13 @@ local function log(msg)
 end
 
 local function redraw_statusline()
-  require("rummy.statusline").mark_dirty()
-  vim.cmd("redrawstatus")
+  -- `redrawstatus` without bang only redraws the current window. When
+  -- the user is editing elsewhere while a run completes in a different
+  -- window/tab, that window's statusline stays stale until something
+  -- (e.g. a text selection) triggers a redraw. The bang form refreshes
+  -- every window's statusline, and `redrawtabline` catches the tab's
+  -- indicator as well.
+  vim.cmd("redrawstatus! | redrawtabline")
 end
 
 local function safe_echo(text, hl)
@@ -45,10 +50,10 @@ M.handle_response = function(req_meta, result)
   elseif method == "GETENTRIES" then
     vim.schedule(function()
       if type(result) ~= "table" then return end
-      local fidelity_map = { promoted = "active", archived = "ignored" }
+      local visibility_map = { visible = "active", archived = "ignored" }
       local hud = require("rummy.hud")
       for _, entry in ipairs(result) do
-        local vis = fidelity_map[entry.fidelity]
+        local vis = visibility_map[entry.visibility]
         if vis then
           local path = entry.path
           for _, buf in ipairs(vim.api.nvim_list_bufs()) do
@@ -120,6 +125,9 @@ M.handle_run_state = function(params)
   if tel.context_tokens ~= nil then
     state.set_turn_tokens(run, tel.context_tokens)
   end
+  if tel.ceiling ~= nil then state.set_budget_ceiling(run, tel.ceiling) end
+  if tel.token_usage ~= nil then state.set_budget_usage(run, tel.token_usage) end
+  if tel.tokens_free ~= nil then state.set_budget_free(run, tel.tokens_free) end
   if tel.cost ~= nil then state.set_run_cost(run, tel.cost) end
   if tel.modelAlias and tel.modelAlias ~= "" then
     state.set_model_display(run, tel.modelAlias)
@@ -132,9 +140,13 @@ M.handle_run_state = function(params)
 
   local run_tab = require("rummy.run_tab")
   run_tab.append_history(run, params.history, params.summary)
-  if type(params.status) == "number" and params.status >= 200 then
+  local terminal = type(params.status) == "number" and params.status >= 200
+  if terminal then
     run_tab.close_document(run)
   end
+  -- Winbar icon is only updated by run/progress; without this the tab
+  -- shows ◉/◌ forever after a terminal state notification arrives.
+  run_tab.update_status(run, params.status, params.turn)
   local hud = require("rummy.hud")
   hud.clear_all_virtual_text()
   redraw_statusline()
@@ -144,13 +156,15 @@ M.handle_run_state = function(params)
     safe_echo(state.get_model_display(run) .. ": " .. state.get_run_status_text(run))
   end
 
-  local history = params.history or {}
-  for _, item in ipairs(history) do
-    if type(item) == "table" then
-      local tool = item.tool or (item.path and item.path:match("^(.-)://")) or ""
-      local text = item.body or ""
-      if tool == "update" and text ~= "" then
-        hud.show("◉ " .. text)
+  if not terminal then
+    local history = params.history or {}
+    for _, item in ipairs(history) do
+      if type(item) == "table" then
+        local attrs = item.attributes or {}
+        local text = item.body or ""
+        if attrs.action == "update" and text ~= "" then
+          hud.show("◉ " .. text)
+        end
       end
     end
   end
@@ -184,7 +198,7 @@ M.handle_run_progress = function(params)
   end
   vim.schedule(function()
     safe_echo(msg, status == "retrying" and "WarningMsg" or nil)
-    redraw_statusline()
+    vim.cmd("redrawstatus! | redrawtabline")
 
     local hud = require("rummy.hud")
     local status_icon = ({ thinking = "◌", processing = "◉", retrying = "↻" })[status] or ""

@@ -27,6 +27,9 @@ local function ensure_run(alias)
       cost = nil,
       context_effective = nil,
       context_max = nil,
+      budget_ceiling = nil,
+      budget_usage = nil,
+      budget_free = nil,
     }
   end
   return run_states[alias]
@@ -155,6 +158,33 @@ end
 M.set_context_max = function(alias, v)
   local rs = ensure_run(alias)
   if rs then rs.context_max = v end
+end
+
+M.get_budget_ceiling = function(alias)
+  local rs = alias and run_states[alias]
+  return rs and rs.budget_ceiling
+end
+M.set_budget_ceiling = function(alias, v)
+  local rs = ensure_run(alias)
+  if rs then rs.budget_ceiling = v end
+end
+
+M.get_budget_usage = function(alias)
+  local rs = alias and run_states[alias]
+  return rs and rs.budget_usage
+end
+M.set_budget_usage = function(alias, v)
+  local rs = ensure_run(alias)
+  if rs then rs.budget_usage = v end
+end
+
+M.get_budget_free = function(alias)
+  local rs = alias and run_states[alias]
+  return rs and rs.budget_free
+end
+M.set_budget_free = function(alias, v)
+  local rs = ensure_run(alias)
+  if rs then rs.budget_free = v end
 end
 
 M.rename_run = function(old_alias, new_alias)

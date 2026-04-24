@@ -115,7 +115,7 @@ describe("scenarios", function()
     wait_for_completed(45000)
 
     if diff_pushed then
-      assert.is_true(#resolved > 0, "Should have resolved at least one finding")
+      assert.is_true(#resolved > 0, "Should have resolved at least one proposal")
       assert.are.equals("accept", resolved[1].action)
     else
       print("  NOTE: model did not propose edits")

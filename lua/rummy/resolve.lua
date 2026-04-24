@@ -230,8 +230,10 @@ end
 
 M.process = function(run, item)
   local path = item.path or ""
-  local tool = item.type or path:match("^(.-)://") or ""
   local meta = item.attributes or {}
+  -- Proposals live at log://turn_N/action/slug; the action attribute is
+  -- stored on the entry by the server.
+  local tool = meta.action or ""
   meta._tool = tool
 
   if tool == "set" then

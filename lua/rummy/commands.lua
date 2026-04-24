@@ -197,7 +197,7 @@ local function capture_alias_if_new(params)
     end
     vim.schedule(function()
       require("rummy.run_tab").open(result.alias, model)
-      vim.cmd("redrawstatus")
+      vim.cmd("redrawstatus! | redrawtabline")
     end)
   end
 end
@@ -388,7 +388,7 @@ M.setup = function()
           end
         end
         client.notify("Renamed to '" .. new_name .. "'", nil, new_name)
-        vim.cmd("redrawstatus")
+        vim.cmd("redrawstatus! | redrawtabline")
       end)
     end)
   end, { nargs = 1 })

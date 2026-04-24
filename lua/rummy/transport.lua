@@ -105,8 +105,7 @@ local function start_background_job()
           state.set_run_status(nil)
           state.set_run_status_text(nil)
         end
-        require("rummy.statusline").mark_dirty()
-        vim.cmd("redrawstatus")
+        vim.cmd("redrawstatus! | redrawtabline")
       end)
     end,
   })
