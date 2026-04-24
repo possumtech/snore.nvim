@@ -180,7 +180,11 @@ M.handle_run_progress = function(params)
   end
   local status = params.status or "thinking"
   local seq = params.turn ~= nil and params.turn or params.sequence
-  state.set_run_status(run, status)
+  -- Don't let a progress notification overwrite a terminal status
+  local current = state.get_run_status(run)
+  if not (type(current) == "number" and current >= 200) then
+    state.set_run_status(run, status)
+  end
   if seq ~= nil then state.set_run_turn(run, seq) end
 
   if status == "thinking" and seq == 0 then
