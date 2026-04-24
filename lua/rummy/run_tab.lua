@@ -69,7 +69,8 @@ local function format_entry(entry)
   -- identifies via its path scheme. Bare file paths → "file".
   local scheme
   if entry.path and entry.path:sub(1, 6) == "log://" then
-    scheme = parsed.action
+    -- attributes.action is authoritative; fall back to parsing the path: log://turn_N/ACTION/slug
+    scheme = parsed.action or entry.path:match("^log://[^/]+/([^/]+)")
   elseif entry.path and entry.path:match("://") then
     scheme = entry.path:match("^(.-)://")
   else

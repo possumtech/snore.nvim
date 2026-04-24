@@ -246,6 +246,12 @@ M.handle_run_proposal = function(params)
       local ok, parsed = pcall(vim.json.decode, item.attributes)
       if ok then item.attributes = parsed end
     end
+  end
+  -- Append proposal entries to the waterfall so they're visible
+  if #proposed > 0 then
+    require("rummy.run_tab").append_history(run, proposed)
+  end
+  for _, item in ipairs(proposed) do
     require("rummy.resolve").process(run, item)
   end
 
