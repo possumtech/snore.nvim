@@ -1,26 +1,166 @@
 -- Response and notification routing.
--- Updates per-run state, triggers UI/HUD side effects.
+-- Pulse-driven: server emits content-free run/changed; client reconciles
+-- via getEntries(since=last_seen_id). State is rebuilt from the entry
+-- stream — never from typed payloads.
 
 local M = {}
 local state = require("rummy.state")
+
+local TERMINAL_STATUSES = { [200]=true, [204]=true, [413]=true, [422]=true, [499]=true, [500]=true }
+
+-- Schemes the waterfall renders. Everything else is silently dropped at
+-- merge time so internal plumbing (user/assistant/known/unknown/etc.)
+-- doesn't pollute the transcript.
+local VISIBLE_SCHEMES = { log=true, update=true, ["error"]=true, ["ask_user"]=true }
+
+-- Per-alias debounce timers for run/changed pulses.
+local pulse_timers = {}
+local PULSE_DEBOUNCE_MS = 75
 
 local function log(msg)
   require("rummy.transport").log(msg)
 end
 
 local function redraw_statusline()
-  -- `redrawstatus` without bang only redraws the current window. When
-  -- the user is editing elsewhere while a run completes in a different
-  -- window/tab, that window's statusline stays stale until something
-  -- (e.g. a text selection) triggers a redraw. The bang form refreshes
-  -- every window's statusline, and `redrawtabline` catches the tab's
-  -- indicator as well.
   vim.cmd("redrawstatus! | redrawtabline")
 end
 
 local function safe_echo(text, hl)
   if #text > 70 then text = text:sub(1, 69) .. "…" end
   pcall(vim.api.nvim_echo, {{ text, hl or "None" }}, false, {})
+end
+
+local function entry_scheme(entry)
+  if not entry.path then return nil end
+  return entry.path:match("^([^:]+)://")
+end
+
+local function is_visible(entry)
+  local scheme = entry_scheme(entry)
+  return scheme and VISIBLE_SCHEMES[scheme] == true
+end
+
+-- ── Entry merge (the heart of the new protocol) ─────────────────────
+
+-- Apply telemetry/status side-effects from a single entry. update://
+-- carries the run's current summary + (when terminal) the final status
+-- code in attributes.status.
+local function apply_entry_to_state(alias, entry)
+  local attrs = entry.attributes or {}
+  local scheme = entry_scheme(entry)
+
+  if scheme == "update" then
+    if entry.body and entry.body ~= "" then
+      state.set_run_status_text(alias, entry.body)
+    end
+    if type(attrs.status) == "number" then
+      state.set_run_status(alias, attrs.status)
+    end
+  end
+
+  if attrs.modelAlias and attrs.modelAlias ~= "" then
+    state.set_model_display(alias, tostring(attrs.modelAlias))
+    state.set_run_model(alias, tostring(attrs.modelAlias))
+  end
+  if type(attrs.cost) == "number" then state.set_run_cost(alias, attrs.cost) end
+  if type(attrs.prompt_tokens) == "number" then
+    local _, out = state.get_run_tokens(alias)
+    state.set_run_tokens(alias, attrs.prompt_tokens, out or 0)
+  end
+  if type(attrs.completion_tokens) == "number" then
+    local inn, _ = state.get_run_tokens(alias)
+    state.set_run_tokens(alias, inn or 0, attrs.completion_tokens)
+  end
+  if type(entry.turn) == "number" then
+    state.set_run_turn(alias, entry.turn)
+  end
+
+  -- A resolved/cancelled/failed entry at a path we had marked pending
+  -- means the user (or yolo) has acted — clear it so the glyph reverts.
+  if entry.state == "resolved" or entry.state == "cancelled" or entry.state == "failed" then
+    state.clear_pending_proposal(alias, entry.path)
+  end
+end
+
+-- Route a freshly-arrived proposed entry to the resolver (with dedupe
+-- against re-fetches by tracking pending paths in state).
+local function maybe_route_proposal(alias, entry)
+  if entry.state ~= "proposed" then return end
+  if state.has_pending_proposal(alias, entry.path) then return end
+  state.add_pending_proposal(alias, entry.path)
+
+  -- attributes can arrive as a JSON-encoded string from the server.
+  if type(entry.attributes) == "string" then
+    local ok, parsed = pcall(vim.json.decode, entry.attributes)
+    if ok then entry.attributes = parsed end
+  end
+  require("rummy.resolve").process(alias, entry)
+end
+
+local function check_terminal(alias)
+  local status = state.get_run_status(alias)
+  if type(status) == "number" and TERMINAL_STATUSES[status] then
+    require("rummy.run_tab").close_document(alias)
+  end
+end
+
+local function merge_entries(alias, entries)
+  if not entries or #entries == 0 then return end
+
+  local visible = {}
+  for _, entry in ipairs(entries) do
+    state.advance_since(alias, entry.id)
+    apply_entry_to_state(alias, entry)
+    maybe_route_proposal(alias, entry)
+    if is_visible(entry) then table.insert(visible, entry) end
+  end
+
+  local run_tab = require("rummy.run_tab")
+  if #visible > 0 then run_tab.append_history(alias, visible) end
+  run_tab.update_status(alias)
+  check_terminal(alias)
+
+  local hud = require("rummy.hud")
+  hud.clear_all_virtual_text()
+  if state.get_run_status_text(alias) then
+    hud.show("◉ " .. state.get_run_status_text(alias))
+  end
+  redraw_statusline()
+end
+
+-- ── Pulse handler ────────────────────────────────────────────────────
+
+local function fire_reconcile(alias)
+  pulse_timers[alias] = nil
+  local since = state.get_since(alias)
+  require("rummy.transport").send("getEntries", {
+    run = alias,
+    pattern = "**",
+    since = since,
+    limit = 500,
+  }, false, function(result)
+    if type(result) ~= "table" then return end
+    merge_entries(alias, result)
+  end)
+end
+
+M.handle_run_changed = function(params)
+  local alias = params.run
+  if not alias then return end
+
+  -- Debounce per-alias: a burst of pulses (e.g. multi-entry turn write)
+  -- collapses to one getEntries round-trip.
+  if pulse_timers[alias] then
+    pcall(vim.fn.timer_stop, pulse_timers[alias])
+  end
+  pulse_timers[alias] = vim.fn.timer_start(PULSE_DEBOUNCE_MS, function()
+    vim.schedule(function() fire_reconcile(alias) end)
+  end)
+end
+
+M.handle_stream_cancelled = function(params)
+  if not params.path then return end
+  require("rummy.stream").abort(params.path)
 end
 
 -- ── Response handler ────────────────────────────────────────────────
@@ -32,22 +172,28 @@ M.handle_response = function(req_meta, result)
     log("HELLO: project initialized (projectId=" .. tostring(result.projectId) .. ", rummyVersion=" .. tostring(result.rummyVersion) .. ")")
   elseif method == "GETMODELS" then
     state.set_available_models(result)
-  elseif method == "DISCOVER" then
-    log("DISCOVER: " .. vim.json.encode(result))
   elseif method == "GETRUNS" then
     -- Handled via per-request callback in resolve_run_then / RummyRuns
   elseif method == "GETRUN" then
+    -- Initial transcript hydration on tab open. Snapshot may include
+    -- an entries list; merge it through the same path as a pulse so
+    -- state, dedupe, and rendering stay coherent.
     vim.schedule(function()
       if type(result) ~= "table" or not result.run then return end
-      local run = result.run
-      if result.model then state.set_run_model(run, result.model) end
-      if result.status then state.set_run_status(run, result.status) end
-      if result.turn then state.set_run_turn(run, result.turn) end
+      local alias = result.run
+      if result.model then state.set_run_model(alias, result.model) end
+      if result.status then state.set_run_status(alias, result.status) end
+      if result.turn then state.set_run_turn(alias, result.turn) end
+      local entries = result.context and result.context.history
+      if type(entries) == "table" then merge_entries(alias, entries) end
       redraw_statusline()
     end)
   elseif method == "GETCONSTRAINTS" then
     -- Handled via per-request callback in BufEnter / RummyFiles
   elseif method == "GETENTRIES" then
+    -- Browse-mode (no since) responses: mark project-file visibility
+    -- on any file:// or bare-path entries. Since-mode reconciles flow
+    -- through the pulse callback and don't reach here.
     vim.schedule(function()
       if type(result) ~= "table" then return end
       local visibility_map = { visible = "active", archived = "ignored" }
@@ -68,155 +214,10 @@ M.handle_response = function(req_meta, result)
       end
       redraw_statusline()
     end)
-  elseif method == "SET" or method == "GET" or method == "RM"
-      or method == "CP" or method == "MV" or method == "UPDATE"
-      or method == "FILE/CONSTRAINT" or method == "FILE/DROP" then
-    -- Fire-and-forget: side effects arrive as run/state notifications.
-  elseif result.status and result.run then
-    -- Generic status response for a specific run. No fallback if
-    -- result.run is absent — we refuse to guess which run a status
-    -- applies to.
-    log("STATUS: " .. tostring(result.status) .. " run=" .. tostring(result.run))
-    local run = result.run
-    if type(result.status) == "number" then
-      state.set_run_status(run, result.status)
-      if result.turn then state.set_run_turn(run, result.turn) end
-      vim.schedule(function()
-        redraw_statusline()
-        local run_tab = require("rummy.run_tab")
-        if result.status >= 400 then
-          local turn_id = result.turn or result.sequence
-          local msg = string.format("Error %d (Turn %s)", result.status, tostring(turn_id))
-          run_tab.append_history(run, {
-            { scheme = "error", path = "error://" .. tostring(result.status), status = result.status, body = msg, turn = turn_id },
-          })
-          vim.notify(state.get_model_display(run) .. ": " .. msg, vim.log.levels.ERROR)
-        end
-        run_tab.update_status(run, result.status, result.turn)
-        if type(result.status) == "number" and result.status >= 200 then
-          run_tab.close_document(run)
-        end
-      end)
-    end
   end
 end
 
--- ── Notification handlers ───────────────────────────────────────────
-
-M.handle_run_state = function(params)
-  local run = params.run
-
-  if params.turn ~= nil then state.set_run_turn(run, params.turn) end
-  if params.status ~= nil then
-    local current = state.get_run_status(run)
-    if not (type(current) == "number" and current >= 200 and type(params.status) == "number" and params.status < 200) then
-      state.set_run_status(run, params.status)
-    end
-  end
-
-  if params.summary and params.summary ~= "" then
-    state.set_run_status_text(run, params.summary)
-  end
-
-  local tel = params.telemetry or {}
-  if tel.prompt_tokens ~= nil then
-    state.set_run_tokens(run, tel.prompt_tokens, tel.completion_tokens or 0)
-  end
-  if tel.context_tokens ~= nil then
-    state.set_turn_tokens(run, tel.context_tokens)
-  end
-  if tel.ceiling ~= nil then state.set_budget_ceiling(run, tel.ceiling) end
-  if tel.token_usage ~= nil then state.set_budget_usage(run, tel.token_usage) end
-  if tel.tokens_free ~= nil then state.set_budget_free(run, tel.tokens_free) end
-  if tel.cost ~= nil then state.set_run_cost(run, tel.cost) end
-  if tel.modelAlias and tel.modelAlias ~= "" then
-    state.set_model_display(run, tel.modelAlias)
-    state.set_run_model(run, tel.modelAlias)
-  end
-  if tel.context_size ~= nil then
-    state.set_context_max(run, tel.context_size)
-    if not state.get_context_effective(run) then state.set_context_effective(run, tel.context_size) end
-  end
-
-  local run_tab = require("rummy.run_tab")
-  run_tab.append_history(run, params.history, params.summary)
-  local terminal = type(params.status) == "number" and params.status >= 200
-  if terminal then
-    run_tab.close_document(run)
-  end
-  -- Winbar icon is only updated by run/progress; without this the tab
-  -- shows ◉/◌ forever after a terminal state notification arrives.
-  run_tab.update_status(run, params.status, params.turn)
-  local hud = require("rummy.hud")
-  hud.clear_all_virtual_text()
-  redraw_statusline()
-
-  if state.get_run_status_text(run) then
-    hud.show("✓ " .. state.get_run_status_text(run))
-    safe_echo(state.get_model_display(run) .. ": " .. state.get_run_status_text(run))
-  end
-
-  if not terminal then
-    local history = params.history or {}
-    for _, item in ipairs(history) do
-      if type(item) == "table" then
-        local attrs = item.attributes or {}
-        local text = item.body or ""
-        if attrs.action == "update" and text ~= "" then
-          hud.show("◉ " .. text)
-        end
-      end
-    end
-  end
-end
-
-M.handle_run_progress = function(params)
-  local run = params.run
-
-  local model_info = (type(params.model) == "table") and params.model or {}
-  local display = model_info.alias or model_info.actual
-  if display and display ~= "" then
-    state.set_model_display(run, tostring(display))
-  end
-  local status = params.status or "thinking"
-  local seq = params.turn ~= nil and params.turn or params.sequence
-  -- Don't let a progress notification overwrite a terminal status
-  local current = state.get_run_status(run)
-  if not (type(current) == "number" and current >= 200) then
-    state.set_run_status(run, status)
-  end
-  if seq ~= nil then state.set_run_turn(run, seq) end
-
-  if status == "thinking" and seq == 0 then
-    state.set_run_status_text(run, nil)
-  end
-
-  local msg = state.get_model_display(run)
-  if seq then msg = msg .. " [" .. tostring(seq) .. "]" end
-  if status == "retrying" then
-    msg = msg .. ": Retrying (protocol violation)…"
-  elseif state.get_run_status_text(run) then
-    msg = msg .. ": " .. state.get_run_status_text(run)
-  else
-    msg = msg .. ": …"
-  end
-  vim.schedule(function()
-    safe_echo(msg, status == "retrying" and "WarningMsg" or nil)
-    vim.cmd("redrawstatus! | redrawtabline")
-
-    local hud = require("rummy.hud")
-    local status_icon = ({ thinking = "◌", processing = "◉", retrying = "↻" })[status] or ""
-    local vtext = status_icon .. " " .. state.get_model_display(run)
-    if seq then vtext = vtext .. " [" .. tostring(seq) .. "]" end
-    for _, buf in ipairs(vim.api.nvim_list_bufs()) do
-      if vim.api.nvim_buf_is_loaded(buf) and state.is_project_file(vim.api.nvim_buf_get_name(buf)) then
-        hud.set_virtual_text(buf, vtext)
-      end
-    end
-
-    require("rummy.run_tab").update_status(run, status, seq)
-  end)
-end
+-- ── Notification dispatch ────────────────────────────────────────────
 
 M.handle_error = function(payload)
   log("ERROR: " .. tostring(payload.error.message))
@@ -224,43 +225,11 @@ M.handle_error = function(payload)
     if tostring(payload.error.message):match("Connection") then
       require("rummy.transport").reset_connection()
     end
-    -- Transport-level errors aren't bound to a specific run. Show the
-    -- error globally; don't stamp it onto some arbitrary run alias.
     local msg = "Rummy Error: " .. tostring(payload.error.message)
     require("rummy.hud").show("✗ " .. msg)
     safe_echo(msg, "ErrorMsg")
     redraw_statusline()
   end)
-end
-
-M.handle_run_proposal = function(params)
-  local run = params.run
-  if not run then
-    log("PROPOSAL without run — dropping payload")
-    return
-  end
-
-  local proposed = params.proposed or {}
-  for _, item in ipairs(proposed) do
-    if type(item.attributes) == "string" then
-      local ok, parsed = pcall(vim.json.decode, item.attributes)
-      if ok then item.attributes = parsed end
-    end
-  end
-  -- Append proposal entries to the waterfall so they're visible
-  if #proposed > 0 then
-    require("rummy.run_tab").append_history(run, proposed)
-  end
-  for _, item in ipairs(proposed) do
-    require("rummy.resolve").process(run, item)
-  end
-
-  if #proposed > 0 then
-    vim.schedule(function()
-      vim.notify(string.format("%s: %d proposal(s) to resolve", state.get_model_display(run), #proposed), vim.log.levels.INFO)
-      redraw_statusline()
-    end)
-  end
 end
 
 M.handle_notification = function(payload)
@@ -269,11 +238,12 @@ M.handle_notification = function(payload)
   local params = payload.params or {}
   log("DISPATCH notification: method=" .. method)
 
-  if method == "run/state" then M.handle_run_state(params)
-  elseif method == "run/progress" then M.handle_run_progress(params)
-  elseif method == "run/proposal" then M.handle_run_proposal(params)
+  if method == "run/changed" then M.handle_run_changed(params)
+  elseif method == "stream/cancelled" then M.handle_stream_cancelled(params)
   elseif method == "ui/render" then log("ui/render: " .. tostring(params.text))
-  elseif method == "ui/notify" then vim.notify(state.get_model_display() .. ": " .. tostring(params.text), params.level)
+  elseif method == "ui/notify" then
+    local who = params.run and state.get_model_display(params.run) or "Rummy"
+    vim.notify(who .. ": " .. tostring(params.text), params.level)
   end
 end
 

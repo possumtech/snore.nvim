@@ -1,11 +1,12 @@
 -- Diff proposal resolution engine.
 --
 -- Protocol:
---   1. proposed[] items with tool=set arrive in run/state.
---      Shape: { key, tool, file, patch (udiff), run }
---   2. Client shows vimdiff, then sends run/resolve:
---      { run, resolution: { path, action: "accept"|"reject" } }
---   3. After all proposed items resolved, server auto-resumes the run.
+--   1. log://turn_N/set/* entries in state="proposed" arrive via the
+--      run/changed pulse + getEntries reconcile.
+--      Shape pushed by dispatch: { key, tool, file, patch (udiff), run }
+--   2. Client shows vimdiff, then sends `set` with state="resolved"
+--      (or "cancelled" / "failed") at the same path.
+--   3. Server materializes the side-effect once the proposal resolves.
 
 local M = {}
 local client = require("rummy.client")

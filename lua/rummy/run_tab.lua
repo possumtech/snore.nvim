@@ -8,7 +8,7 @@ local tabs = {} -- alias → tab_state
 -- tab_state shape:
 -- {
 --   tabpage, waterfall_buf, waterfall_win,
---   rendered_paths = {},  -- set of entry paths already rendered
+--   rendered_keys = {},   -- set of entry ids already rendered
 --   model = string|nil,
 --   current_turn = nil,   -- turn number of the currently open <turn> element
 -- }
@@ -22,10 +22,14 @@ local hidden = {
 -- Noisy attributes to exclude
 local attr_blacklist = { merge = true, patch = true, action = true }
 
+-- Schemes whose body is rendered inline. Everything else collapses to
+-- a self-closing one-liner so the waterfall stays scannable.
+local body_tags = { prompt = true, update = true, ["error"] = true }
+
 -- ── Fold expression ─────────────────────────────────────────────────
 
--- Tags that stay expanded (not folded)
-local open_tags = { prompt = true, update = true }
+-- Tags that stay expanded (not folded). Mirrors body_tags.
+local open_tags = { prompt = true, update = true, ["error"] = true }
 
 function _G.RummyWaterfallFold(lnum)
   local line = vim.fn.getline(lnum)
@@ -101,7 +105,7 @@ local function format_entry(entry)
     end
   end
 
-  if body == "" then
+  if not body_tags[scheme] or body == "" then
     return { "      <" .. scheme .. attrs .. "/>" }
   end
 
@@ -217,7 +221,7 @@ M.open = function(alias, model)
     waterfall_buf = buf,
     waterfall_win = win,
     input_buf = input_buf,
-    rendered_paths = {},
+    rendered_keys = {},
     model = model,
     current_turn = nil,
   }
@@ -298,20 +302,21 @@ end
 
 -- ── Waterfall rendering ─────────────────────────────────────────────
 
-M.append_history = function(alias, history, summary)
+M.append_history = function(alias, history)
   if not alias then return end
   if not M.has_tab(alias) then M.open(alias) end
 
   local tab = tabs[alias]
   if not tab or not vim.api.nvim_buf_is_valid(tab.waterfall_buf) then return end
 
-  -- Only process entries we haven't seen yet
+  -- Dedupe by entry id (insertion-order stable; path is not unique
+  -- across forks or re-fetches that include resolved counterparts).
   local new_lines = {}
   for _, entry in ipairs(history or {}) do
-    if type(entry) == "table" and entry.path and not tab.rendered_paths[entry.path] then
-      tab.rendered_paths[entry.path] = true
+    local key = entry.id or entry.path
+    if type(entry) == "table" and key and not tab.rendered_keys[key] then
+      tab.rendered_keys[key] = true
 
-      -- Open a new turn if needed
       local entry_turn = entry.turn
       if entry_turn and entry_turn ~= tab.current_turn then
         if tab.current_turn then table.insert(new_lines, "    </turn>") end
@@ -355,14 +360,12 @@ M.close_document = function(alias)
   refresh_run_tag(tab, alias)
 end
 
-M.update_status = function(alias, status, turn)
+M.update_status = function(alias)
   local tab = tabs[alias]
   if not tab or not vim.api.nvim_tabpage_is_valid(tab.tabpage) then return end
 
-  local icon = ({
-    thinking = "◌", processing = "◉", retrying = "↻",
-    [100] = "◌", [102] = "◉", [200] = "✓", [202] = "⏳", [499] = "✗", [500] = "✗",
-  })[status] or ""
+  local icon = state.run_glyph(alias)
+  local turn = state.get_run_turn(alias)
   local turn_str = turn and ("[" .. tostring(turn) .. "]") or ""
   local model = tab.model or state.get_run_model(alias) or ""
   local cost = state.get_run_cost(alias)
@@ -392,7 +395,7 @@ M.rename = function(old_alias, new_alias)
     vim.api.nvim_set_option_value("modifiable", false, { buf = tab.waterfall_buf })
   end
 
-  M.update_status(new_alias, nil, nil)
+  M.update_status(new_alias)
 end
 
 -- ── Setup ───────────────────────────────────────────────────────────

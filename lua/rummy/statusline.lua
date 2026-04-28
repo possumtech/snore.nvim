@@ -1,18 +1,5 @@
 local M = {}
 
-local status_icons = {
-  thinking = "◌",
-  processing = "◉",
-  retrying = "↻",
-  disconnected = "✗",
-  [100] = "◌",  -- queued
-  [102] = "◉",  -- running
-  [200] = "✓",  -- completed
-  [202] = "⏳", -- proposed
-  [499] = "✗",  -- aborted
-  [500] = "✗",  -- failed
-}
-
 local visibility_hls = {
   active = "RummyStatus_Active",
   read_only = "RummyStatus_ReadOnly",
@@ -81,8 +68,7 @@ M.text = function()
   table.insert(parts, identity)
 
   local turn = state.get_run_turn(run)
-  local status = state.get_run_status(run)
-  table.insert(parts, "[" .. tostring(turn or 0) .. "]" .. (status_icons[status] or ""))
+  table.insert(parts, "[" .. tostring(turn or 0) .. "]" .. state.run_glyph(run))
 
   local tokens_in, tokens_out = state.get_run_tokens(run)
   table.insert(parts, "↑" .. format_tokens(tokens_in) .. " ↓" .. format_tokens(tokens_out))

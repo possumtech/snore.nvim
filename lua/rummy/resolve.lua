@@ -1,8 +1,11 @@
 -- Proposed item resolution with serialized prompt queue.
 --
--- Server sends proposed[] items in run/state. Each item needs user confirmation
--- (or auto-accept via yolo). Multiple items arriving at once must serialize
--- their prompts — concurrent vim.ui.input/select is undefined behavior.
+-- Proposed entries arrive via the run/changed pulse + getEntries
+-- reconcile; dispatch routes each here once (deduped via the
+-- pending_proposals set in state.lua). Each item needs user
+-- confirmation — or auto-accept via yolo. Multiple items arriving at
+-- once must serialize their prompts; concurrent vim.ui.input/select is
+-- undefined behavior.
 
 local M = {}
 
@@ -37,6 +40,9 @@ local function send_resolve(run, path, action, extra)
   local params = { run = run, path = path, state = state_map[action] or "cancelled" }
   if extra and extra.output then params.body = extra.output end
   require("rummy.client").send("set", params)
+  -- Eager UX: drop the pending mark so the '?' glyph reverts now,
+  -- without waiting for the next pulse to deliver the resolved entry.
+  require("rummy.state").clear_pending_proposal(run, path)
 end
 
 -- ── Tool handlers ───────────────────────────────────────────────────

@@ -30,6 +30,8 @@ local function ensure_run(alias)
       budget_ceiling = nil,
       budget_usage = nil,
       budget_free = nil,
+      last_seen_id = 0,
+      pending_proposals = {},
     }
   end
   return run_states[alias]
@@ -185,6 +187,62 @@ end
 M.set_budget_free = function(alias, v)
   local rs = ensure_run(alias)
   if rs then rs.budget_free = v end
+end
+
+-- Status glyph keyed off the integer status code class. Authoritative
+-- signal under v2: terminal statuses are {200,204,413,422,499,500};
+-- 1xx is in-flight. 499 carves out from 4xx (cancellation reads
+-- differently from a fault). A 1xx run with unresolved proposals
+-- shows '?' — the run is parked waiting on the user, not working.
+M.run_glyph = function(alias)
+  local status = M.get_run_status(alias)
+  if status == nil then return "·" end
+  if type(status) == "string" then
+    return ({ disconnected = "✗" })[status] or "?"
+  end
+  if status >= 100 and status < 200 then
+    if M.pending_proposal_count(alias) > 0 then return "?" end
+    return "◉"
+  end
+  if status >= 200 and status < 300 then return "✓" end
+  if status == 499 then return "⊘" end
+  if status >= 400 and status < 500 then return "⚠" end
+  if status >= 500 then return "✗" end
+  return "?"
+end
+
+-- Entry cursor (highest entry.id seen for the run). Monotone advance only.
+M.get_since = function(alias)
+  local rs = alias and run_states[alias]
+  return (rs and rs.last_seen_id) or 0
+end
+M.advance_since = function(alias, id)
+  if type(id) ~= "number" then return end
+  local rs = ensure_run(alias)
+  if rs and id > rs.last_seen_id then rs.last_seen_id = id end
+end
+
+-- Pending proposals: paths the user hasn't resolved. Doubles as dedupe
+-- so we don't re-prompt when the same proposed entry returns from a
+-- catch-up fetch.
+M.has_pending_proposal = function(alias, path)
+  local rs = alias and run_states[alias]
+  return rs and rs.pending_proposals[path] == true
+end
+M.add_pending_proposal = function(alias, path)
+  local rs = ensure_run(alias)
+  if rs then rs.pending_proposals[path] = true end
+end
+M.clear_pending_proposal = function(alias, path)
+  local rs = alias and run_states[alias]
+  if rs then rs.pending_proposals[path] = nil end
+end
+M.pending_proposal_count = function(alias)
+  local rs = alias and run_states[alias]
+  if not rs then return 0 end
+  local n = 0
+  for _ in pairs(rs.pending_proposals) do n = n + 1 end
+  return n
 end
 
 M.rename_run = function(old_alias, new_alias)

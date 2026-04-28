@@ -118,7 +118,8 @@ local function resolve_run_then(callback)
             client.set_run_model(alias, result.model)
           end
           run_tab.open(alias, result and result.model)
-          run_tab.append_history(alias, (result and result.context or {}).history, result and result.last_summary)
+          -- Waterfall hydration is handled by dispatch.handle_response
+          -- on the same getRun reply; don't re-render here.
           callback(alias, result and result.model or client.get_run_model(alias))
         end)
       end
@@ -351,7 +352,7 @@ M.setup = function()
               client.set_run_model(alias, result.model)
             end
             run_tab.open(alias, result and result.model)
-            run_tab.append_history(alias, (result and result.context or {}).history, result and result.last_summary)
+            -- Waterfall hydration handled by dispatch on the same reply.
           end)
         end
       end)
